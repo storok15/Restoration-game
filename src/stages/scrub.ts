@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Game, Job, Ptr, Stage } from '../game';
+import type { Game, Hint, Job, Ptr, Stage } from '../game';
 import { airbrush, sandblaster, scraper } from '../three/models';
 import { extraColors, owns } from '../save';
 import { Node, OLD_PAINT, PartId, WHEEL_IDS } from '../truck';
@@ -31,6 +31,28 @@ const CONFIG: Record<Job, { layout: Place[]; frame: [number, number, number]; ra
     radius: 0.3, strength: 0.3, label: 'Painted', hint: 'Pick a color and airbrush every part', bar: '#60a5fa',
   },
 };
+
+/**
+ * A spot on one of the nodes that still needs work, preferring one the camera can see.
+ * Returns the world point, its world normal and whether it is in view.
+ */
+export function findSpot(g: Game, nodes: Node[], job: Job): { at: THREE.Vector3; normal: THREE.Vector3; visible: boolean } | null {
+  const cam = g.world.camera.position;
+  const lp = new THREE.Vector3(), ln = new THREE.Vector3();
+  let fallback: { at: THREE.Vector3; normal: THREE.Vector3; visible: boolean } | null = null;
+  for (const n of nodes) {
+    const list = n.surf.undone(job, 300);
+    for (let k = 0; k < list.length; k += Math.max(1, Math.floor(list.length / 40))) {
+      n.surf.texel(list[k], lp, ln);
+      const at = n.mesh.localToWorld(lp.clone());
+      const normal = ln.clone().transformDirection(n.mesh.matrixWorld);
+      fallback ??= { at, normal, visible: false };
+      if (normal.dot(cam.clone().sub(at)) <= 0) continue;
+      if (g.world.canSee(at, nodes.map((x) => x.mesh), 0.12)) return { at, normal, visible: true };
+    }
+  }
+  return fallback;
+}
 
 export const COLORS = ['#d62828', '#f77f00', '#fcbf49', '#2a9d8f', '#1d4ed8', '#7b2cbf', '#16161a', '#f1f1f1'];
 /** Swatch centers: 8 fit on one row; bought colors make it a second row. */
@@ -234,6 +256,18 @@ export class ScrubStage implements Stage {
       this.recalcT = 0.15;
     }
     if (this.scrubbing) this.poseTool();
+  }
+
+  hint(): Hint | null {
+    if (this.progress >= PASS) return { text: 'Good enough! Tap Next, or keep going for 100%' };
+    const spot = findSpot(this.g, this.nodes(), this.job);
+    if (!spot) return null;
+    if (!spot.visible) {
+      this.g.world.faceToward(spot.at.clone().addScaledVector(spot.normal, 3));
+      if (spot.normal.y > 0.5) this.g.world.goal.pitch = 0.7;
+    }
+    const verb = { strip: 'Scrape', blast: 'Blast', paint: 'Paint' }[this.job];
+    return { text: `${verb} here: drag over the marked spot`, at: spot.at };
   }
 
   next() {

@@ -75,13 +75,14 @@ export class World {
     const shift = (this.hudBottom - this.hudTop) / 2;
     this.goal.target = target.clone().add(new THREE.Vector3(0, -shift * 2 * vt * this.goal.dist, 0));
     if (!keepAngles) {
-      if (opts.yaw !== undefined) this.goal.yaw = opts.yaw;
+      // The view can spin round any number of times; go to the nearest matching angle.
+      if (opts.yaw !== undefined) this.goal.yaw = opts.yaw + Math.PI * 2 * Math.round((this.view.yaw - opts.yaw) / (Math.PI * 2));
       if (opts.pitch !== undefined) this.goal.pitch = opts.pitch;
     }
   }
 
   orbit(dx: number, dy: number) {
-    this.goal.yaw = THREE.MathUtils.clamp(this.goal.yaw - dx * 0.008, -Math.PI * 1.1, Math.PI * 1.1);
+    this.goal.yaw -= dx * 0.008;
     this.goal.pitch = THREE.MathUtils.clamp(this.goal.pitch + dy * 0.004, 0.02, 0.9);
   }
 
@@ -121,6 +122,22 @@ export class World {
   pickAll(cx: number, cy: number, objects: THREE.Object3D[]): THREE.Intersection[] {
     this.ray.setFromCamera(this.ndc(cx, cy), this.camera);
     return this.ray.intersectObjects(objects.filter((o) => o.visible), true).filter((h) => isVisible(h.object));
+  }
+
+  /** Turn the view toward a world point's side (nearest way round). */
+  faceToward(p: THREE.Vector3) {
+    const yaw = Math.atan2(p.x - this.goal.target.x, p.z - this.goal.target.z);
+    this.goal.yaw = yaw + Math.PI * 2 * Math.round((this.goal.yaw - yaw) / (Math.PI * 2));
+  }
+
+  /** Whether a world point can be seen: nothing in `blockers` sits in front of it. */
+  canSee(p: THREE.Vector3, blockers: THREE.Object3D[], tol = 0.08) {
+    const cam = this.camera.position;
+    const dir = p.clone().sub(cam);
+    const d = dir.length();
+    this.ray.set(cam, dir.normalize());
+    const hit = this.ray.intersectObjects(blockers.filter((o) => o.visible), true).find((h) => isVisible(h.object));
+    return !hit || hit.distance > d - tol;
   }
 
   /** Jump the camera straight to its goal (no glide). */

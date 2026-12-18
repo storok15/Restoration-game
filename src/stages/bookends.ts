@@ -84,6 +84,7 @@ export class RevealStage implements Stage {
     }
   }
 
+  hint() { return { text: 'Tap Back to start to restore it again' }; }
   next() { return 'Back to start'; }
   finish() { location.reload(); }
 }

@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import type { Game, Ptr, Stage } from '../game';
+import type { Game, Hint, Ptr, Stage } from '../game';
 import { extraColors, owns } from '../save';
 import { blastCabinet, blastGun, boothAirbrush, turntable } from '../three/chamber';
 import { BUMPER_IDS, Node, PART_NAMES, PartId, WHEEL_IDS } from '../truck';
 import { progressBar, text, W } from '../ui';
 import { clamp, damp, dist } from '../util';
 import { frameTruck } from './apart';
-import { COLORS, swatchPos } from './scrub';
+import { COLORS, findSpot, swatchPos } from './scrub';
 
 type BoothJob = 'blast' | 'paint';
 
@@ -362,6 +362,19 @@ export class BoothStage implements Stage {
     ctx.restore();
     ctx.fillStyle = '#6b7280';
     for (const x of [30, W - 30]) for (const y of [254, 972]) { ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2); ctx.fill(); }
+  }
+
+  hint(): Hint | null {
+    if (this.progress >= PASS) return { text: 'Good enough! Tap Next part, or keep going for 100%' };
+    const spot = findSpot(this.g, [this.cur], this.job);
+    if (!spot) return null;
+    const verb = this.job === 'blast' ? 'Blast' : 'Paint';
+    if (!spot.visible) {
+      if (spot.normal.y > 0.5) { this.viewPitch = 0.75; return { text: `Looking down on it: ${verb.toLowerCase()} the top`, at: spot.at }; }
+      this.goalYaw += Math.PI;
+      return { text: `Turned it round: the other side still needs work` };
+    }
+    return { text: `${verb} here: drag over the marked spot`, at: spot.at };
   }
 
   next() {

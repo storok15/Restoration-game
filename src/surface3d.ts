@@ -298,6 +298,26 @@ export class Surface3D {
     this.uploadT = minGap;
   }
 
+  /** Up to `max` counted texels that still need work, starting at a random spot. */
+  undone(job: Job, max = 400): number[] {
+    const out: number[] = [];
+    const n = this.counted.length;
+    const start = Math.floor(Math.random() * n);
+    for (let k = 0; k < n && out.length < max; k++) {
+      const i = this.counted[(start + k * 7919) % n];
+      const done = job === 'paint' ? this.paintA[i] > 215
+        : !(this.old && this.old[i] > 40) && !(job === 'blast' && this.rust[i] > 40);
+      if (!done) out.push(i);
+    }
+    return out;
+  }
+
+  /** Mesh-local position and normal of a texel. */
+  texel(i: number, pos: THREE.Vector3, nrm: THREE.Vector3) {
+    pos.set(this.pos[i * 3], this.pos[i * 3 + 1], this.pos[i * 3 + 2]);
+    nrm.set(this.nrm[i * 3], this.nrm[i * 3 + 1], this.nrm[i * 3 + 2]);
+  }
+
   doneSamples(job: Job): number {
     let done = 0;
     for (let k = 0; k < this.counted.length; k++) {

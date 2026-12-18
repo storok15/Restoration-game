@@ -14,6 +14,9 @@ import { button, inRect, Rect, text, W } from './ui';
 /** A pointer position in HUD logical units (x, y) and client pixels (cx, cy). */
 export interface Ptr { x: number; y: number; cx: number; cy: number }
 
+/** What the hint button shows: a line of advice and, optionally, the spot to point at. */
+export interface Hint { text: string; at?: THREE.Vector3 }
+
 export interface Stage {
   /** Index into STEPS for the progress dots, or -1 to hide them. */
   step: number;
@@ -27,6 +30,8 @@ export interface Stage {
   /** Label for the Next button when the stage can be left, else null. */
   next?(): string | null;
   finish?(): void;
+  /** Advice for the hint button (it may also turn the view toward the target). */
+  hint?(): Hint | null;
   /** Called when Next is tapped; return true if the stage handled it and should stay. */
   onNext?(): boolean;
   /** The stage draws the whole HUD itself (no header, bottom band or Next button). */
@@ -39,6 +44,7 @@ export type Job = 'strip' | 'blast' | 'paint';
 export const HUD_TOP = 232;
 export const HUD_BOTTOM = 1000;
 export const NEXT_BTN: Rect = { x: 190, y: 1118, w: 340, h: 96 };
+export const HINT_BTN = { x: 668, y: 46, r: 30 };
 
 export class Game {
 
@@ -50,6 +56,8 @@ export class Game {
   time = 0;
   private toastText = '';
   private toastT = 0;
+  private hintAt: THREE.Vector3 | null = null;
+  private hintT = 0;
   private orbiting: Ptr | null = null;
 
   constructor(
@@ -63,6 +71,8 @@ export class Game {
 
   goto(i: number) {
     this.stageIndex = i;
+    this.hintT = 0;
+    this.toastT = 0;
     this.sfx.hiss(null);
     const makers: (() => Stage)[] = [
       () => new TitleStage(this),
@@ -78,7 +88,16 @@ export class Game {
     if (i < makers.length) this.stage = makers[i]();
   }
 
-  toast(s: string) { this.toastText = s; this.toastT = 1.8; }
+  toast(s: string, secs = 1.8) { this.toastText = s; this.toastT = secs; }
+
+  private showHint() {
+    this.sfx.pick();
+    const h = this.stage.hint?.();
+    if (!h) { this.toast('Looking good! Keep going.'); return; }
+    this.toast(h.text, 4);
+    this.hintAt = h.at ?? null;
+    this.hintT = h.at ? 4 : 0;
+  }
 
   /** Logical HUD position of a world point. */
   screenOf(v: THREE.Vector3) {
@@ -88,6 +107,10 @@ export class Game {
 
   down(p: Ptr) {
     this.sfx.unlock();
+    if (!this.stage.fullHud && this.stage.hint && Math.hypot(p.x - HINT_BTN.x, p.y - HINT_BTN.y) < HINT_BTN.r + 12) {
+      this.showHint();
+      return;
+    }
     const label = this.stage.fullHud ? null : this.stage.next?.();
     if (label && inRect(p, NEXT_BTN)) {
       if (this.stage.onNext?.()) return;
@@ -113,6 +136,7 @@ export class Game {
   update(dt: number) {
     this.time += dt;
     this.toastT = Math.max(0, this.toastT - dt);
+    this.hintT = Math.max(0, this.hintT - dt);
     this.stage.update(dt);
     this.world.update(dt);
     this.truck.refresh(dt);
@@ -179,15 +203,59 @@ export class Game {
     this.stage.hud?.(ctx);
     const label = this.stage.next?.();
     if (label) button(ctx, NEXT_BTN, label, '#f59e0b', this.time);
+    if (this.stage.hint) this.drawHintButton(ctx);
+    if (this.hintT > 0 && this.hintAt) this.drawHintMarker(ctx, this.hintAt);
     this.drawToast(ctx);
+  }
+
+  private drawHintButton(ctx: CanvasRenderingContext2D) {
+    const { x, y, r } = HINT_BTN;
+    ctx.fillStyle = '#f59e0b';
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#fde68a';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    // Light bulb.
+    ctx.fillStyle = '#1f1300';
+    ctx.beginPath(); ctx.arc(x, y - 5, 11, Math.PI * 0.8, Math.PI * 2.2); ctx.lineTo(x + 5, y + 9); ctx.lineTo(x - 5, y + 9); ctx.closePath(); ctx.fill();
+    ctx.fillRect(x - 5, y + 11, 10, 3);
+    ctx.fillRect(x - 4, y + 16, 8, 3);
+  }
+
+  private drawHintMarker(ctx: CanvasRenderingContext2D, at: THREE.Vector3) {
+    const s = this.screenOf(at);
+    const k = this.time * 6;
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, this.hintT * 2);
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.arc(s.x, s.y, 34 + Math.sin(k) * 6, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(s.x, s.y, 41 + Math.sin(k) * 6, 0, Math.PI * 2); ctx.stroke();
+    // Bouncing arrow above the spot.
+    const ay = s.y - 60 - Math.abs(Math.sin(k * 0.8)) * 18;
+    ctx.fillStyle = '#fbbf24';
+    ctx.strokeStyle = '#1f1300';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(s.x, ay + 26); ctx.lineTo(s.x - 22, ay); ctx.lineTo(s.x - 9, ay); ctx.lineTo(s.x - 9, ay - 26);
+    ctx.lineTo(s.x + 9, ay - 26); ctx.lineTo(s.x + 9, ay); ctx.lineTo(s.x + 22, ay); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    ctx.restore();
   }
 
   private drawToast(ctx: CanvasRenderingContext2D) {
     if (this.toastT > 0) {
       ctx.globalAlpha = Math.min(1, this.toastT * 3);
+      ctx.font = '700 26px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+      const tw = Math.min(700, Math.max(500, ctx.measureText(this.toastText).width + 60));
       ctx.fillStyle = 'rgba(15,23,42,0.88)';
-      ctx.beginPath(); ctx.roundRect(110, 256, 500, 70, 35); ctx.fill();
-      text(ctx, this.toastText, W / 2, 292, 28);
+      ctx.beginPath(); ctx.roundRect(W / 2 - tw / 2, 256, tw, 70, 35); ctx.fill();
+      ctx.save();
+      ctx.beginPath(); ctx.rect(W / 2 - tw / 2 + 10, 256, tw - 20, 70); ctx.clip();
+      text(ctx, this.toastText, W / 2, 292, 26);
+      ctx.restore();
       ctx.globalAlpha = 1;
     }
   }

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Game, Ptr, Stage } from '../game';
+import type { Game, Hint, Ptr, Stage } from '../game';
 import { tireLever } from '../three/models';
 import { WHEEL_IDS, WheelId } from '../truck';
 
@@ -102,6 +102,14 @@ export class TireStage implements Stage {
       }
       if (this.next()) this.g.sfx.tada();
     }
+  }
+
+  hint(): Hint | null {
+    const id = this.remaining()[0];
+    if (!id) return { text: 'Tap Next to carry on' };
+    const n = this.g.truck.nodes[id];
+    const at = n.group.localToWorld(n.center.clone());
+    return { text: this.mode === 'off' ? 'Press and hold this tire until it pops off' : 'Press and hold this wheel until the tire is on', at };
   }
 
   next() { return this.remaining().length === 0 ? 'Next ▶' : null; }
