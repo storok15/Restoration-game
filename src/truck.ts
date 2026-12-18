@@ -78,6 +78,21 @@ const TEX_SIZE: Record<PartId, number> = {
   body: 1024, chassis: 768, bumperF: 384, bumperR: 384, wFN: 256, wFF: 256, wRN: 256, wRF: 256,
 };
 
+const holeMat = new THREE.MeshStandardMaterial({ color: '#050505', roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+const holeRimMat = new THREE.MeshStandardMaterial({ color: '#2a2622', roughness: 0.7, metalness: 0.4, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+const holeGeo = new THREE.CircleGeometry(0.036, 20);
+const holeRimGeo = new THREE.RingGeometry(0.036, 0.052, 20);
+
+/** Threaded hole left in the part; the screw head hides it while the screw is in. */
+function screwHole(local: THREE.Vector3, axis: THREE.Vector3) {
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(holeGeo, holeMat), new THREE.Mesh(holeRimGeo, holeRimMat));
+  g.position.copy(local).addScaledVector(axis, 0.004);
+  g.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), axis);
+  g.name = 'screw_hole';
+  return g;
+}
+
 function decodeDataUrl(url: string): ArrayBuffer {
   const bin = atob(url.slice(url.indexOf(',') + 1));
   const out = new Uint8Array(bin.length);
@@ -194,6 +209,7 @@ export class Truck {
     const a = i * 2.4, r = 0.08 + (i % 4) * 0.08;
     s.dishSpot.set(DISH_POS.x + Math.cos(a) * r, 0.08 + i * 0.004, DISH_POS.z + Math.sin(a) * r);
     this.nodes[part].group.add(mesh);
+    this.nodes[part].group.add(screwHole(local, axis));
     this.poseScrew(s);
     this.screws.push(s);
   }

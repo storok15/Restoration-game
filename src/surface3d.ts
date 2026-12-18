@@ -53,7 +53,7 @@ export class Surface3D {
 
     // Progress counts surface texels that don't face the ground.
     const counted: number[] = [];
-    for (let i = 0; i < N; i++) if (this.kind[i] === 2 && this.nrm[i * 3 + 1] > -0.1) { this.kind[i] = 3; counted.push(i); }
+    for (let i = 0; i < N; i++) if (this.kind[i] === 2) { this.kind[i] = 3; counted.push(i); }
     this.counted = Int32Array.from(counted);
     this.sampleCount = counted.length;
     this.buildGrid();

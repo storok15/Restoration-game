@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Game, Hint, Ptr, Stage } from '../game';
 import { extraColors, owns } from '../save';
-import { blastCabinet, blastGun, boothAirbrush, turntable } from '../three/chamber';
+import { blastCabinet, blastGun, boothAirbrush, hanger } from '../three/chamber';
 import { BUMPER_IDS, Node, PART_NAMES, PartId, WHEEL_IDS } from '../truck';
 import { progressBar, text, W } from '../ui';
 import { clamp, damp, dist } from '../util';
@@ -25,8 +25,8 @@ const JOBS = {
 } as const;
 
 /**
- * One part at a time on a turntable inside a booth: the sandblast cabinet or the paint booth.
- * Drag on the part to work on it; drag beside it to spin the turntable and tilt the view.
+ * One part at a time, hanging from a swivel hook inside a booth: the sandblast cabinet or the
+ * paint booth. Drag on the part to work on it; drag beside it to spin it and look over or under it.
  */
 export class BoothStage implements Stage {
   step: number;
@@ -53,7 +53,7 @@ export class BoothStage implements Stage {
   private readonly room: THREE.Group;
   private readonly tool: THREE.Group;
   private readonly cupPaint: THREE.MeshStandardMaterial | null = null;
-  private readonly table = turntable();
+  private readonly table = hanger();
   private readonly savedBg: THREE.Color | THREE.Texture | null;
   private readonly savedFog: THREE.Fog | THREE.FogExp2 | null;
   private readonly fog: THREE.Fog;
@@ -103,9 +103,9 @@ export class BoothStage implements Stage {
     this.R = n.mesh.geometry.boundingSphere!.radius;
     this.s = clamp(this.R / 2.6, 0.42, 0.85);
     this.tool.scale.setScalar(this.s);
-    this.table.scale.set(clamp(this.R * 0.55, 0.45, 1.5), 1, clamp(this.R * 0.55, 0.45, 1.5));
+    this.table.scale.setScalar(clamp(this.R * 0.5, 0.5, 1.2));
     this.goalYaw = this.yaw = BASE_YAW[n.id] ?? 0;
-    this.lift = -this.R * 3;
+    this.lift = this.R * 3;
     this.praised = false;
     this.g.world.frame(this.R * 2.3, this.R * 2.3, CH, { yaw: 0, pitch: this.viewPitch });
     this.fog.near = this.g.world.goal.dist + this.R;
@@ -116,7 +116,7 @@ export class BoothStage implements Stage {
   private nextPart() {
     const old = this.cur;
     this.finishPart(old);
-    const down = old.group.position.clone().add(new THREE.Vector3(0, -this.R * 6, 0));
+    const down = old.group.position.clone().add(new THREE.Vector3(0, this.R * 7, 0));
     this.g.world.tweens.arc(old.group, down, 0.45, 0, () => { if (!this.finished) old.group.visible = false; });
     this.g.sfx.clunk();
     this.enter(this.idx + 1);
@@ -137,7 +137,7 @@ export class BoothStage implements Stage {
     n.group.position.copy(CH).add(new THREE.Vector3(0, this.lift, 0)).sub(n.center.clone().applyQuaternion(q));
     n.group.updateMatrixWorld(true);
     this.box.setFromObject(n.mesh);
-    this.table.position.set(CH.x, this.box.min.y, CH.z);
+    this.table.position.set(CH.x, this.box.max.y, CH.z);
     this.table.rotation.y = this.yaw;
     this.g.world.goal.pitch = this.viewPitch;
   }
@@ -206,7 +206,7 @@ export class BoothStage implements Stage {
       this.g.sfx.hiss(this.job === 'blast' ? 'blast' : 'spray');
       return true;
     }
-    // Dragging beside the part spins the turntable (sideways) and tilts the view (up and down).
+    // Dragging beside the part spins it on its hook (sideways) and tilts the view over or under it.
     this.rotating = p;
     return true;
   }
@@ -225,7 +225,7 @@ export class BoothStage implements Stage {
       this.last = p;
     } else if (this.rotating) {
       this.goalYaw += (p.x - this.rotating.x) * 0.012;
-      this.viewPitch = clamp(this.viewPitch + (p.y - this.rotating.y) * 0.004, 0.02, 0.85);
+      this.viewPitch = clamp(this.viewPitch + (p.y - this.rotating.y) * 0.004, -1.1, 1.1);
       if (Math.abs(this.goalYaw - (BASE_YAW[this.cur.id] ?? 0)) > 1) this.turnedOnce = true;
       this.rotating = p;
     }
@@ -332,7 +332,7 @@ export class BoothStage implements Stage {
     text(ctx, '↻', FLIP_BTN.x, FLIP_BTN.y - 8, 40, '#fde68a', 'center', '800');
     text(ctx, 'Flip', FLIP_BTN.x, FLIP_BTN.y + 26, 18, '#fde68a', 'center', '700');
     if (this.progress < PASS) {
-      const hint = this.turnedOnce ? `Drag on the part to ${this.job === 'blast' ? 'blast' : 'paint'} it` : 'Drag beside the part (or tap Flip) to turn it';
+      const hint = this.turnedOnce ? `Drag on the part to ${this.job === 'blast' ? 'blast' : 'paint'} it` : 'Drag beside the part to spin it or look underneath';
       text(ctx, hint, W / 2 + 50, 1166, 21, 'rgba(255,255,255,0.6)', 'center', '600');
     }
   }
@@ -371,6 +371,7 @@ export class BoothStage implements Stage {
     const verb = this.job === 'blast' ? 'Blast' : 'Paint';
     if (!spot.visible) {
       if (spot.normal.y > 0.5) { this.viewPitch = 0.75; return { text: `Looking down on it: ${verb.toLowerCase()} the top`, at: spot.at }; }
+      if (spot.normal.y < -0.5) { this.viewPitch = -0.8; return { text: `Looking underneath: ${verb.toLowerCase()} the bottom`, at: spot.at }; }
       this.goalYaw += Math.PI;
       return { text: `Turned it round: the other side still needs work` };
     }

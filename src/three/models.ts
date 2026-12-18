@@ -190,6 +190,7 @@ export function bench(): THREE.Group {
   });
   const top = new THREE.Mesh(new THREE.BoxGeometry(18, 0.4, 9), new THREE.MeshStandardMaterial({ map: wood, roughness: 0.75 }));
   top.position.set(0, -0.2, 0.5);
+  top.name = 'benchTop';
   top.receiveShadow = true;
   g.add(top);
   const peg = canvasTex(128, 128, (c) => {
@@ -197,9 +198,10 @@ export function bench(): THREE.Group {
     c.fillRect(0, 0, 128, 128);
     c.fillStyle = '#3d342a';
     for (let y = 16; y < 128; y += 32) for (let x = 16; x < 128; x += 32) { c.beginPath(); c.arc(x, y, 4, 0, Math.PI * 2); c.fill(); }
-  }, [24, 10]);
-  const wall = new THREE.Mesh(new THREE.PlaneGeometry(40, 16), new THREE.MeshStandardMaterial({ map: peg, roughness: 0.9 }));
-  wall.position.set(0, 6, -4);
+  }, [24, 18]);
+  // Tall enough to stay behind the part when the camera looks up from below the bench.
+  const wall = new THREE.Mesh(new THREE.PlaneGeometry(40, 30), new THREE.MeshStandardMaterial({ map: peg, roughness: 0.9 }));
+  wall.position.set(0, -1, -4);
   wall.receiveShadow = true;
   g.add(wall);
   return g;

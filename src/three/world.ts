@@ -21,6 +21,10 @@ export class World {
   /** Fraction of the screen height covered by HUD at top and bottom. */
   hudTop = 0.19;
   hudBottom = 0.15;
+  /** Camera tilt limits; stages that let you look underneath lower pitchMin. */
+  pitchMin = 0.02;
+  pitchMax = 0.9;
+  private benchTop: THREE.Object3D;
   private fitW = 7;
   private fitH = 5;
 
@@ -51,7 +55,9 @@ export class World {
     fill.position.set(-6, 4, 5);
     this.scene.add(fill);
 
-    this.scene.add(bench());
+    const b = bench();
+    this.benchTop = b.getObjectByName('benchTop')!;
+    this.scene.add(b);
     this.scene.add(this.fine.points, this.coarse.points);
   }
 
@@ -83,7 +89,7 @@ export class World {
 
   orbit(dx: number, dy: number) {
     this.goal.yaw -= dx * 0.008;
-    this.goal.pitch = THREE.MathUtils.clamp(this.goal.pitch + dy * 0.004, 0.02, 0.9);
+    this.goal.pitch = THREE.MathUtils.clamp(this.goal.pitch + dy * 0.004, this.pitchMin, this.pitchMax);
   }
 
   update(dt: number) {
@@ -101,6 +107,8 @@ export class World {
       v.target.z + Math.cos(v.yaw) * c * v.dist,
     );
     this.camera.lookAt(v.target);
+    // Looking up from under the bench: hide the bench top so it doesn't block the view.
+    this.benchTop.visible = this.camera.position.y > 0.05;
     this.fine.update(dt);
     this.coarse.update(dt);
   }

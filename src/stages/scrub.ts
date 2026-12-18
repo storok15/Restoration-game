@@ -100,6 +100,7 @@ export class ScrubStage implements Stage {
     });
     const [fw, fh, fy] = this.cfg.frame;
     g.world.frame(fw, fh, new THREE.Vector3(0, fy, Z), { yaw: 0, pitch: 0.1 });
+    g.world.pitchMin = -1.1;
 
     if (job === 'strip') { this.tool = scraper(); this.tipOffset = 0; }
     else if (job === 'blast') { this.tool = sandblaster(); this.tipOffset = 0.6; }
@@ -265,6 +266,7 @@ export class ScrubStage implements Stage {
     if (!spot.visible) {
       this.g.world.faceToward(spot.at.clone().addScaledVector(spot.normal, 3));
       if (spot.normal.y > 0.5) this.g.world.goal.pitch = 0.7;
+      if (spot.normal.y < -0.5) this.g.world.goal.pitch = -0.8;
     }
     const verb = { strip: 'Scrape', blast: 'Blast', paint: 'Paint' }[this.job];
     return { text: `${verb} here: drag over the marked spot`, at: spot.at };
@@ -276,6 +278,8 @@ export class ScrubStage implements Stage {
   }
 
   finish() {
+    this.g.world.pitchMin = 0.02;
+    this.g.world.goal.pitch = Math.max(this.g.world.goal.pitch, 0.1);
     this.g.scores[this.job] = this.progress;
     this.tool.removeFromParent();
     this.g.sfx.hiss(null);
@@ -301,6 +305,6 @@ export class ScrubStage implements Stage {
         ctx.stroke();
       }
     }
-    if (this.progress < PASS) text(ctx, `Reach ${PASS * 100}% · drag empty space to turn and tilt`, W / 2, 1166, 22, 'rgba(255,255,255,0.55)', 'center', '600');
+    if (this.progress < PASS) text(ctx, `Reach ${PASS * 100}% · drag empty space to turn it or look underneath`, W / 2, 1166, 22, 'rgba(255,255,255,0.55)', 'center', '600');
   }
 }

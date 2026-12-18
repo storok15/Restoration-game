@@ -21,29 +21,29 @@ export function boothAirbrush(): { group: THREE.Group; paint: THREE.MeshStandard
   return { group: g, paint: a.paint };
 }
 
-/** Turntable the part sits on: plate on top at the origin, stem going down. Spin it with rotation.y. */
-export function turntable(): THREE.Group {
+/**
+ * Rotating hanger the part hangs from, so it can be seen from every side, underneath too.
+ * The hook tip is at the origin; the rod runs up to the ceiling. Spin it with rotation.y.
+ */
+export function hanger(): THREE.Group {
   const g = new THREE.Group();
-  const steel = new THREE.MeshStandardMaterial({ color: '#4b5058', metalness: 0.7, roughness: 0.45 });
-  const plate = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.08, 40), steel);
-  plate.position.y = -0.04;
-  g.add(plate);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(1, 0.03, 8, 40), new THREE.MeshStandardMaterial({ color: '#f59e0b', roughness: 0.5 }));
-  rim.rotation.x = Math.PI / 2;
-  rim.position.y = -0.04;
-  g.add(rim);
-  // Index marks so the spin is visible.
-  for (let i = 0; i < 8; i++) {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.01, 0.04), new THREE.MeshStandardMaterial({ color: '#d1d5db' }));
-    const a = (i / 8) * Math.PI * 2;
-    m.position.set(Math.cos(a) * 0.86, 0.002, Math.sin(a) * 0.86);
-    m.rotation.y = -a;
-    g.add(m);
-  }
-  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 20, 16), steel);
-  stem.position.y = -10.08;
+  const steel = new THREE.MeshStandardMaterial({ color: '#3f444b', metalness: 0.8, roughness: 0.35 });
+  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 30, 12), steel);
+  rod.position.y = 15.25;
+  g.add(rod);
+  // Swivel at the top of the hook.
+  const swivel = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.16, 16), new THREE.MeshStandardMaterial({ color: '#f59e0b', roughness: 0.5 }));
+  swivel.position.y = 0.42;
+  g.add(swivel);
+  // S-hook down to the part.
+  const hook = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.022, 8, 24, Math.PI * 1.5), steel);
+  hook.position.y = 0.16;
+  hook.rotation.z = Math.PI * 0.75;
+  g.add(hook);
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.12, 8), steel);
+  stem.position.y = 0.3;
   g.add(stem);
-  g.traverse((o) => { if (o instanceof THREE.Mesh) { o.castShadow = true; o.receiveShadow = true; } });
+  g.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = true; });
   return g;
 }
 
@@ -121,28 +121,28 @@ export function blastCabinet(kind: 'blast' | 'paint' = 'blast'): THREE.Group {
     m.receiveShadow = true;
     g.add(m);
   };
-  wall(30, 18, [0, 1, -12], 0);
-  wall(40, 18, [-13, 1, 8], Math.PI / 2);
-  wall(40, 18, [13, 1, 8], -Math.PI / 2);
+  wall(30, 50, [0, -4, -12], 0);
+  wall(40, 50, [-13, -4, 8], Math.PI / 2);
+  wall(40, 50, [13, -4, 8], -Math.PI / 2);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(30, 40), new THREE.MeshStandardMaterial({ map: grateTexture(paint ? '#8b9097' : '#b9a47c'), roughness: 0.9 }));
   floor.rotation.x = -Math.PI / 2;
-  floor.position.set(0, -8, 8);
+  floor.position.set(0, -26, 8);
   g.add(floor);
   const ceil = new THREE.Mesh(new THREE.PlaneGeometry(30, 40), new THREE.MeshStandardMaterial({ color: paint ? '#eef0f2' : '#5d6168', roughness: 0.7 }));
   ceil.rotation.x = Math.PI / 2;
-  ceil.position.set(0, 10, 8);
+  ceil.position.set(0, 20, 8);
   g.add(ceil);
   for (const x of paint ? [-6, 0, 6] : [0]) {
     const lamp = new THREE.Mesh(new THREE.PlaneGeometry(paint ? 4 : 10, paint ? 8 : 2.4), new THREE.MeshBasicMaterial({ color: '#fff6dc' }));
     lamp.rotation.x = Math.PI / 2;
-    lamp.position.set(x, 9.9, 0);
+    lamp.position.set(x, 19.9, 0);
     g.add(lamp);
   }
   // A heap of spent grit in the corner.
   if (!paint) {
   const heap = new THREE.Mesh(new THREE.SphereGeometry(4, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#c2ab7f', roughness: 1 }));
   heap.scale.y = 0.35;
-  heap.position.set(-7, -8, -6);
+  heap.position.set(-7, -26, -6);
   g.add(heap);
   }
   const light = new THREE.PointLight(paint ? '#ffffff' : '#fff1d6', paint ? 110 : 70, 0, 2);

@@ -38,7 +38,7 @@ npm run build    # type-check and build to dist/
 | `blender/build_truck.py` | Builds the truck model in Blender |
 | `src/surface3d.ts` | Rust / old paint / new paint layers on a mesh, 3D brushes, progress |
 | `src/truck.ts` | Loads the model; parts, wheels, tires, screws, screwdriver, dish |
-| `src/three/` | Renderer and camera (`world.ts`), models, blast cabinet, paint booth and turntable (`chamber.ts`), particles, tweens |
+| `src/three/` | Renderer and camera (`world.ts`), models, blast cabinet, paint booth and hanger (`chamber.ts`), particles, tweens |
 | `src/stages/` | One class per step of the level |
 | `src/game.ts` | Stage flow and HUD |
 | `src/save.ts`, `src/stages/title.ts` | Start screen, coins, daily reward, shop |
