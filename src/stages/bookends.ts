@@ -1,38 +1,26 @@
 import * as THREE from 'three';
 import type { Game, Stage } from '../game';
 import { PART_IDS, WHEEL_IDS } from '../truck';
+import { coin } from '../icons';
+import { persist, save } from '../save';
 import { star, text, W } from '../ui';
 import { frameTruck } from './apart';
-
-export class IntroStage implements Stage {
-  step = -1;
-  private t = 0;
-  constructor(private g: Game) { frameTruck(g, 0.5, 0.2); }
-  instruction() { return 'Found in a barn: a rusty toy monster truck'; }
-  update(dt: number) {
-    this.t += dt;
-    this.g.world.goal.yaw = 0.5 + Math.sin(this.t * 0.5) * 0.35;
-  }
-  down() { return true; }
-  move() {}
-  up() {}
-  hud(ctx: CanvasRenderingContext2D) {
-    text(ctx, 'Take it apart, pry off the tires, strip it,', W / 2, 1030, 25, '#e2e8f0', 'center', '500');
-    text(ctx, 'blast it, paint it and build it back like new.', W / 2, 1068, 25, '#e2e8f0', 'center', '500');
-  }
-  next() { return 'Start ▶'; }
-}
 
 export class RevealStage implements Stage {
   step = 6;
   private t = 0;
   readonly quality: number;
   readonly stars: number;
+  readonly coins: number;
+  private coinSound = false;
 
   constructor(private g: Game) {
     const s = g.scores;
     this.quality = (s.strip + s.blast + s.paint) / 3;
     this.stars = this.quality >= 0.97 ? 3 : this.quality >= 0.9 ? 2 : 1;
+    this.coins = 50 + this.stars * 50;
+    save.coins += this.coins;
+    persist();
     const t = g.truck;
     for (const id of PART_IDS) { t.nodes[id].group.visible = true; t.goHome(id, 0); }
     for (const id of WHEEL_IDS) t.wheels[id].tire.visible = true;
@@ -52,6 +40,7 @@ export class RevealStage implements Stage {
 
   update(dt: number) {
     this.t += dt;
+    if (!this.coinSound && this.t > 1.6) { this.coinSound = true; this.g.sfx.coin(); }
     this.g.truck.root.rotation.y += dt * 0.4;
     this.g.truck.stands.rotation.y = this.g.truck.root.rotation.y;
     if (Math.random() < dt * 8) {
@@ -82,11 +71,19 @@ export class RevealStage implements Stage {
     for (let i = 0; i < 3; i++) {
       const pop = Math.min(1, Math.max(0, (this.t - 0.4 - i * 0.35) * 4));
       const on = i < this.stars;
-      star(ctx, W / 2 - 100 + i * 100, 1012, 38 * (on ? Math.max(pop, 0.01) : 1), on && pop > 0);
+      star(ctx, W / 2 - 100 + i * 100, 984, 36 * (on ? Math.max(pop, 0.01) : 1), on && pop > 0);
     }
-    text(ctx, `Restoration quality: ${Math.round(this.quality * 100)}%`, W / 2, 1076, 26, '#e2e8f0', 'center', '600');
+    text(ctx, `Restoration quality: ${Math.round(this.quality * 100)}%`, W / 2, 1040, 25, '#e2e8f0', 'center', '600');
+    if (this.t > 1.6) {
+      const pop = Math.min(1, (this.t - 1.6) * 5);
+      ctx.save();
+      ctx.globalAlpha = pop;
+      coin(ctx, W / 2 - 74, 1082, 17);
+      text(ctx, `+${this.coins} coins`, W / 2 - 48, 1083, 26, '#fde68a', 'left', '800');
+      ctx.restore();
+    }
   }
 
-  next() { return 'Restore again ↺'; }
+  next() { return 'Back to start'; }
   finish() { location.reload(); }
 }

@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { Sfx } from './audio';
 import { DisassembleStage, RebuildStage } from './stages/apart';
-import { IntroStage, RevealStage } from './stages/bookends';
+import { RevealStage } from './stages/bookends';
 import { ScrubStage } from './stages/scrub';
 import { TireStage } from './stages/tires';
+import { TitleStage } from './stages/title';
+import { save } from './save';
 import { World } from './three/world';
 import { Truck } from './truck';
 import { button, inRect, Rect, text, W } from './ui';
@@ -24,6 +26,8 @@ export interface Stage {
   /** Label for the Next button when the stage can be left, else null. */
   next?(): string | null;
   finish?(): void;
+  /** The stage draws the whole HUD itself (no header, bottom band or Next button). */
+  fullHud?: boolean;
 }
 
 export const STEPS = ['Take apart', 'Tires', 'Strip', 'Sandblast', 'Paint', 'Rebuild'];
@@ -50,6 +54,7 @@ export class Game {
     readonly truck: Truck,
     readonly toLogical: (cx: number, cy: number) => { x: number; y: number },
   ) {
+    this.sfx.setMuted(save.muted);
     this.goto(0);
   }
 
@@ -57,7 +62,7 @@ export class Game {
     this.stageIndex = i;
     this.sfx.hiss(null);
     const makers: (() => Stage)[] = [
-      () => new IntroStage(this),
+      () => new TitleStage(this),
       () => new DisassembleStage(this),
       () => new TireStage(this, 'off'),
       () => new ScrubStage(this, 'strip'),
@@ -80,7 +85,7 @@ export class Game {
 
   down(p: Ptr) {
     this.sfx.unlock();
-    const label = this.stage.next?.();
+    const label = this.stage.fullHud ? null : this.stage.next?.();
     if (label && inRect(p, NEXT_BTN)) {
       this.stage.finish?.();
       this.goto(this.stageIndex + 1);
@@ -133,6 +138,11 @@ export class Game {
   }
 
   hud(ctx: CanvasRenderingContext2D) {
+    if (this.stage.fullHud) {
+      this.stage.hud?.(ctx);
+      this.drawToast(ctx);
+      return;
+    }
     ctx.fillStyle = 'rgba(10,14,20,0.82)';
     ctx.fillRect(-2000, -2000, W + 4000, 2000 + HUD_TOP);
     text(ctx, 'LEVEL 1 · RUSTY MONSTER TRUCK', W / 2, 46, 26, '#fbbf24');
@@ -165,7 +175,10 @@ export class Game {
     this.stage.hud?.(ctx);
     const label = this.stage.next?.();
     if (label) button(ctx, NEXT_BTN, label, '#f59e0b', this.time);
+    this.drawToast(ctx);
+  }
 
+  private drawToast(ctx: CanvasRenderingContext2D) {
     if (this.toastT > 0) {
       ctx.globalAlpha = Math.min(1, this.toastT * 3);
       ctx.fillStyle = 'rgba(15,23,42,0.88)';

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Game, Ptr, Stage } from '../game';
+import { owns } from '../save';
 import { PartId, Screw, WHEEL_IDS } from '../truck';
 import { dist } from '../util';
 
@@ -53,6 +54,7 @@ abstract class ScrewStage {
   protected turn(dt: number, dir: 1 | -1, secs: number): boolean {
     const s = this.holding!;
     const t = this.g.truck;
+    if (owns('power-driver')) secs *= 0.5;
     s.progress = THREE.MathUtils.clamp(s.progress - (dir * dt) / secs, 0, 1);
     s.spin += dir * dt * 10;
     t.poseScrew(s);

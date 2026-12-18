@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Game, Job, Ptr, Stage } from '../game';
 import { airbrush, sandblaster, scraper } from '../three/models';
+import { extraColors, owns } from '../save';
 import { Node, OLD_PAINT, PartId, WHEEL_IDS } from '../truck';
 import { progressBar, text, W } from '../ui';
 import { dist, Vec } from '../util';
@@ -30,7 +31,14 @@ const CONFIG: Record<Job, { layout: Place[]; frame: [number, number, number]; ra
 };
 
 export const COLORS = ['#d62828', '#f77f00', '#fcbf49', '#2a9d8f', '#1d4ed8', '#7b2cbf', '#16161a', '#f1f1f1'];
-const swatchPos = (i: number): Vec => ({ x: 80 + i * 80, y: 1048 });
+/** Swatch centers: 8 fit on one row; bought colors make it a second row. */
+function swatchPos(i: number, n: number): Vec {
+  const perRow = n > 8 ? Math.ceil(n / 2) : n;
+  const row = Math.floor(i / perRow), col = i % perRow;
+  const gap = Math.min(80, 600 / Math.max(1, perRow - 1));
+  const x0 = W / 2 - (gap * (perRow - 1)) / 2;
+  return { x: x0 + col * gap, y: n > 8 ? 1024 + row * 58 : 1048 };
+}
 const PASS = 0.85;
 
 /** A "rub the part" stage: scrape paint, sandblast or airbrush, on live 3D textures. */
@@ -42,7 +50,9 @@ export class ScrubStage implements Stage {
   private progress = 0;
   private recalcT = 0;
   private dirty = true;
+  private colors = [...COLORS, ...extraColors()];
   private color = COLORS[0];
+  private swatchR = 28;
   private praised = false;
   private tool: THREE.Group;
   private cupPaint: THREE.MeshStandardMaterial | null = null;
@@ -52,6 +62,7 @@ export class ScrubStage implements Stage {
 
   constructor(private g: Game, private job: Job) {
     this.cfg = CONFIG[job];
+    if (this.colors.length > 8) this.swatchR = 24;
     this.step = { strip: 2, blast: 3, paint: 4 }[job];
     const t = g.truck;
     for (const n of Object.values(t.nodes)) n.group.visible = false;
@@ -102,9 +113,9 @@ export class ScrubStage implements Stage {
 
   down(p: Ptr) {
     if (this.job === 'paint') {
-      for (let i = 0; i < COLORS.length; i++) {
-        if (dist(p, swatchPos(i)) < 34) {
-          this.color = COLORS[i];
+      for (let i = 0; i < this.colors.length; i++) {
+        if (dist(p, swatchPos(i, this.colors.length)) < this.swatchR + 6) {
+          this.color = this.colors[i];
           this.cupPaint?.color.set(this.color);
           this.g.sfx.pick();
           return true;
@@ -148,7 +159,10 @@ export class ScrubStage implements Stage {
     const node = nodes.find((n) => n.mesh === hit.object)!;
     const lp = node.mesh.worldToLocal(hit.point.clone());
     const ln = hit.face.normal;
-    const { radius: r, strength } = this.cfg;
+    let { radius: r, strength } = this.cfg;
+    if (this.job === 'paint' && owns('wide-nozzle')) r *= 1.3;
+    if (this.job === 'blast' && owns('turbo-blaster')) strength *= 1.4;
+    if (this.job === 'strip' && owns('power-scraper')) strength *= 1.4;
     if (this.job === 'strip') node.surf.erase(['old'], lp, ln, r, strength);
     else if (this.job === 'blast') node.surf.erase(['old', 'rust'], lp, ln, r, strength);
     else node.surf.spray(lp, ln, r, strength, this.color);
@@ -241,11 +255,11 @@ export class ScrubStage implements Stage {
     ctx.fillStyle = 'rgba(255,255,255,0.7)';
     ctx.fillRect(360 + 320 * PASS, 198, 3, 28);
     if (this.job === 'paint') {
-      for (let i = 0; i < COLORS.length; i++) {
-        const c = swatchPos(i);
-        ctx.fillStyle = COLORS[i];
-        ctx.beginPath(); ctx.arc(c.x, c.y, 28, 0, Math.PI * 2); ctx.fill();
-        const sel = COLORS[i] === this.color;
+      for (let i = 0; i < this.colors.length; i++) {
+        const c = swatchPos(i, this.colors.length);
+        ctx.fillStyle = this.colors[i];
+        ctx.beginPath(); ctx.arc(c.x, c.y, this.swatchR, 0, Math.PI * 2); ctx.fill();
+        const sel = this.colors[i] === this.color;
         ctx.strokeStyle = sel ? '#fff' : 'rgba(0,0,0,0.5)';
         ctx.lineWidth = sel ? 6 : 3;
         ctx.stroke();
