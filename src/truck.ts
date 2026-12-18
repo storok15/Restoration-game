@@ -165,14 +165,21 @@ export class Truck {
     world.scene.add(this.driver);
 
     // Two screws low on each door hold the body to the frame.
+    // Each screw also leaves a matching hole in what it screws into (all on the chassis).
     for (const z of [1, -1]) for (const x of [-0.22, 0.22]) {
-      this.addScrew('body', new THREE.Vector3(x, 1.85, z * 1.0), new THREE.Vector3(0, 0, z));
+      this.addScrew('body', new THREE.Vector3(x, 1.85, z * 1.0), new THREE.Vector3(0, 0, z), new THREE.Vector3(x, 1.85, z * 0.904));
     }
     // One screw in each hub (wheels are modeled with their outer face toward local +z).
-    for (const id of WHEEL_IDS) this.addScrew(id, new THREE.Vector3(0, 0, 0.29), new THREE.Vector3(0, 0, 1));
+    for (const id of WHEEL_IDS) {
+      const g = this.nodes[id].group;
+      const hub = new THREE.Vector3(0, 0, 0.29).applyQuaternion(g.quaternion).add(g.position);
+      // Axle ends are 1.18 out from the middle (wheels sit at 1.25).
+      this.addScrew(id, new THREE.Vector3(0, 0, 0.29), new THREE.Vector3(0, 0, 1), new THREE.Vector3(hub.x, hub.y, Math.sign(hub.z) * 1.184));
+    }
     // Two screws through the face of each bumper into the frame arms.
     for (const [id, x] of [['bumperF', 1], ['bumperR', -1]] as const) {
-      for (const z of [-0.6, 0.6]) this.addScrew(id, new THREE.Vector3(x * 2.33, 1.62, z), new THREE.Vector3(x, 0, 0));
+      // Through the bumper into the end of the frame rail.
+      for (const z of [-0.6, 0.6]) this.addScrew(id, new THREE.Vector3(x * 2.33, 1.56, z), new THREE.Vector3(x, 0, 0), new THREE.Vector3(x * 2.104, 1.56, z));
     }
   }
 
@@ -195,7 +202,8 @@ export class Truck {
     this.pieces[id] = this.nodes[id];
   }
 
-  private addScrew(part: PartId, local: THREE.Vector3, axis: THREE.Vector3) {
+  /** `mate` is where the matching hole goes on the chassis (chassis coordinates, same axis). */
+  private addScrew(part: PartId, local: THREE.Vector3, axis: THREE.Vector3, mate?: THREE.Vector3) {
     const mesh = this.screwTemplate.clone();
     mesh.position.set(0, 0, 0);
     mesh.traverse((o) => {
@@ -210,6 +218,11 @@ export class Truck {
     s.dishSpot.set(DISH_POS.x + Math.cos(a) * r, 0.08 + i * 0.004, DISH_POS.z + Math.sin(a) * r);
     this.nodes[part].group.add(mesh);
     this.nodes[part].group.add(screwHole(local, axis));
+    if (mate) {
+      // Axis in chassis space: the part's home rotation applied to its local axis.
+      const n = this.nodes[part];
+      this.nodes.chassis.group.add(screwHole(mate, axis.clone().applyQuaternion(n.homeQuat)));
+    }
     this.poseScrew(s);
     this.screws.push(s);
   }

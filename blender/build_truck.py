@@ -56,6 +56,7 @@ M = {
     'tail': mat('taillight', srgb('#c3161c'), 0.0, 0.2, emit=srgb('#ff2020')),
     'screw': mat('screw_metal', srgb('#c9ced6'), 1.0, 0.3),
     'recess': mat('screw_recess', srgb('#0b0b0c'), 0.0, 0.9),
+    'cabin': mat('cabin', srgb('#2b2d31'), 0.0, 0.8),
     'amber': mat('amber', srgb('#f59e0b'), 0.0, 0.2, emit=srgb('#ffb020')),
 }
 
@@ -244,7 +245,7 @@ def body_base():
         ext = bmesh.ops.extrude_face_region(bm, geom=[f])
         mv = [e for e in ext['geom'] if isinstance(e, bmesh.types.BMVert)]
         for v in mv:
-            v.co.y -= sgn * 0.24
+            v.co.y -= sgn * 0.48
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
         cut = mesh_obj('wincut', bm, M['scrub'])
         boolean(o, cut)
@@ -296,6 +297,68 @@ ws = slope_glass((0.66, 3.06), (0.94, 2.52), 0.08, -1)
 GLASS['WS'] = pane('glass_WS', ws, empty('Windshield'))
 rw = slope_glass((-0.56, 2.78), (-0.40, 3.06), 0.14, -1)
 GLASS['RW'] = pane('glass_RW', list(reversed(rw)), empty('Rear_Window'))
+
+# ---------------------------------------------------------------- hollow cab
+# Behind the glass is an empty cabin: cut openings for the windshield and rear window,
+# hollow out the cab, then split the inside faces off as a dark, non-scrubbable mesh.
+CAB = [(-0.46, 2.4), (-0.46, 2.76), (-0.31, 3.0), (0.56, 3.0), (0.84, 2.46), (0.84, 2.4)]
+CAB_HALF = 0.8
+
+def prism(name, pts, normal, out=0.06, depth=0.45, shrink=0.88):
+    c = sum((Vector(p) for p in pts), Vector()) / len(pts)
+    n = Vector(normal).normalized()
+    bm = bmesh.new()
+    for p in pts:
+        q = c + (Vector(p) - c) * shrink
+        bm.verts.new(q + n * out)
+        bm.verts.new(q - n * depth)
+    bmesh.ops.convex_hull(bm, input=bm.verts)
+    return mesh_obj(name, bm, M['scrub'])
+
+def cab_cavity():
+    bm = bmesh.new()
+    vs = [bm.verts.new((x, -CAB_HALF, z)) for x, z in CAB]
+    f = bm.faces.new(vs)
+    ext = bmesh.ops.extrude_face_region(bm, geom=[f])
+    moved = [e for e in ext['geom'] if isinstance(e, bmesh.types.BMVert)]
+    bmesh.ops.translate(bm, vec=(0, 2 * CAB_HALF, 0), verts=moved)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return mesh_obj('cab_cut', bm, M['scrub'])
+
+# Outward normals: the windshield faces forward and up, the rear window backward and up.
+boolean(shell, prism('ws_cut', ws, (0.54, 0, 0.28)))
+boolean(shell, prism('rw_cut', rw, (-0.28, 0, 0.16)))
+boolean(shell, cab_cavity())
+
+def inside_cab(c, tol=0.012):
+    if abs(c.y) > CAB_HALF + tol:
+        return False
+    n = len(CAB)
+    for i in range(n):
+        (x0, z0), (x1, z1) = CAB[i], CAB[(i + 1) % n]
+        # Polygon is clockwise in (x, z); outside if left of any edge by more than tol.
+        ex, ez = x1 - x0, z1 - z0
+        L = math.hypot(ex, ez)
+        cross = (ex * (c.z - z0) - ez * (c.x - x0)) / L
+        if cross > tol:
+            return False
+    return True
+
+select_only(shell)
+bpy.ops.object.mode_set(mode='EDIT')
+bpy.ops.mesh.select_mode(type='FACE')
+bpy.ops.mesh.select_all(action='DESELECT')
+bpy.ops.object.mode_set(mode='OBJECT')
+for poly in shell.data.polygons:
+    poly.select = inside_cab(poly.center)
+print('CAB FACES', sum(1 for p in shell.data.polygons if p.select), len(shell.data.polygons))
+bpy.ops.object.mode_set(mode='EDIT')
+bpy.ops.mesh.separate(type='SELECTED')
+bpy.ops.object.mode_set(mode='OBJECT')
+interior = [o for o in bpy.context.selected_objects if o != shell][0]
+interior.name = 'body_interior'
+interior.data.materials.clear()
+interior.data.materials.append(M['cabin'])
 
 trim = []
 # Fender flares: half-torus around each arch, both sides.
@@ -351,6 +414,10 @@ CHASSIS = empty('Chassis')
 frame = []
 for sgn in (-1, 1):
     frame.append(box('rail', (4.2, 0.16, 0.24), (0, sgn * 0.62, 1.52), bev=0.025))
+# Body mounts: the body screws go through the doors into these brackets.
+for sgn in (-1, 1):
+    frame.append(box('body_mount', (0.7, 0.05, 0.42), (0, sgn * 0.875, 1.83), bev=0.01))
+    frame.append(box('body_mount_tab', (0.7, 0.24, 0.05), (0, sgn * 0.77, 1.645), bev=0.01))
 for x in (-1.75, 0, 1.75):
     frame.append(box('cross', (0.14, 1.2, 0.14), (x, 0, 1.52), bev=0.02))
 # Bumpers are their own removable parts, each held on by two screws through the face.
