@@ -17,8 +17,9 @@ The reveal shows a before photo next to the restored truck on a turntable, with 
 
 ## Tech
 
-- TypeScript + [Three.js](https://threejs.org) (WebGL), built with [Vite](https://vite.dev). All models, textures and sounds are generated in code; there are no asset files.
-- Each truck part is a 2D side profile extruded into 3D. The same profile defines a layered canvas texture (bare metal, rust, old paint, new paint) that the scraper, sandblaster and airbrush erase or paint in real time.
+- TypeScript + [Three.js](https://threejs.org) (WebGL), built with [Vite](https://vite.dev).
+- The truck is modeled in Blender by a script, `blender/build_truck.py`, which exports `src/assets/truck.glb` (and a `.blend` you can open and tweak). To rebuild it: `blender -b -P blender/build_truck.py -- out` then copy `out/truck.glb` to `src/assets/`. Naming rules the game relies on are at the top of the script.
+- Scrubbable parts (body shell, chassis frame, rims) get a live texture from `src/surface3d.ts`: every texel knows its 3D position, so the scraper, sandblaster and airbrush work as 3D spheres with no UV seams, on both sides of each part. Rust and old paint patterns come from 3D noise.
 - Portrait HUD at a logical 720×1280, drawn on a 2D canvas over the 3D view.
 - Planned: wrap with [Capacitor](https://capacitorjs.com) to ship native Android and iOS builds.
 
@@ -34,10 +35,9 @@ npm run build    # type-check and build to dist/
 
 | File | What it does |
 | --- | --- |
-| `src/parts.ts` | 2D profiles and texture details for each part |
-| `src/surface.ts` | Layered surface that tools erase or paint, plus coverage measurement |
-| `src/textures.ts` | Procedural rust, old paint and metal textures |
-| `src/truck.ts` | The 3D truck: part meshes, wheels, tires, screws, screwdriver, dish |
+| `blender/build_truck.py` | Builds the truck model in Blender |
+| `src/surface3d.ts` | Rust / old paint / new paint layers on a mesh, 3D brushes, progress |
+| `src/truck.ts` | Loads the model; parts, wheels, tires, screws, screwdriver, dish |
 | `src/three/` | Renderer and camera (`world.ts`), models, particles, tweens |
 | `src/stages/` | One class per step of the level |
 | `src/game.ts` | Stage flow and HUD |

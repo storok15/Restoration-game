@@ -1,32 +1,39 @@
-// The 3D toy truck: part meshes with live scrub textures, wheels (rim + tire), screws and the
-// screwdriver, plus the screw dish on the bench.
+// The 3D toy truck, loaded from the Blender model (blender/build_truck.py). Scrubbable parts get a
+// live Surface3D texture; trim, glass, lights and tires keep their own materials.
 import * as THREE from 'three';
-import { PART_IDS, PartDef, PartId, PARTS, WHEEL_IDS, WheelId } from './parts';
-import { RES, PartSurface } from './surface';
-import { dish, jackStand, partGeometry, screw, screwdriver, setScrewShiny, tire, U } from './three/models';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import truckGlb from './assets/truck.glb?inline';
+import { Surface3D } from './surface3d';
+import { dish, jackStand, screwdriver, screwMats } from './three/models';
 import { World } from './three/world';
+
+export type WheelId = 'wFN' | 'wFF' | 'wRN' | 'wRF';
+export type PartId = 'body' | 'chassis' | WheelId;
+export const WHEEL_IDS: WheelId[] = ['wFN', 'wFF', 'wRN', 'wRF'];
+export const PART_IDS: PartId[] = ['body', 'chassis', ...WHEEL_IDS];
+export const OLD_PAINT = '#b0483a';
 
 export interface Node {
   id: PartId;
-  def: PartDef;
-  surf: PartSurface;
-  tex: THREE.CanvasTexture;
+  surf: Surface3D;
   mat: THREE.MeshPhysicalMaterial;
+  /** The scrubbable mesh. */
   mesh: THREE.Mesh;
-  /** Positioned object (for wheels this also holds the tire). */
-  group: THREE.Group;
+  /** Positioned object holding the part (and its trim, glass or tire). */
+  group: THREE.Object3D;
   home: THREE.Vector3;
-  /** Offset from group origin to the part's visual center. */
+  homeQuat: THREE.Quaternion;
+  /** Offset from the group origin to the part's visual center. */
   center: THREE.Vector3;
   removed: boolean;
 }
 
-export interface Wheel { id: WheelId; tire: THREE.Group; tireMat: THREE.MeshStandardMaterial; tireOn: boolean }
+export interface Wheel { id: WheelId; tire: THREE.Object3D; tireOn: boolean }
 
 export type ScrewState = 'in' | 'dish' | 'flying' | 'ready';
 
 export interface Screw {
-  mesh: THREE.Group;
+  mesh: THREE.Object3D;
   part: PartId;
   local: THREE.Vector3;
   axis: THREE.Vector3;
@@ -36,8 +43,23 @@ export interface Screw {
   dishSpot: THREE.Vector3;
 }
 
-export const DISH_POS = new THREE.Vector3(2.55, 0, 2.5);
+export const DISH_POS = new THREE.Vector3(2.65, 0, 2.55);
 const BACK_OUT = 0.24;
+
+const GROUP_NAMES: Record<PartId, string> = {
+  body: 'Body', chassis: 'Chassis', wFN: 'Wheel_FN', wFF: 'Wheel_FF', wRN: 'Wheel_RN', wRF: 'Wheel_RF',
+};
+const SCRUB_NAMES: Record<PartId, string> = {
+  body: 'body_shell', chassis: 'chassis_frame', wFN: 'rim_FN', wFF: 'rim_FF', wRN: 'rim_RN', wRF: 'rim_RF',
+};
+const TEX_SIZE: Record<PartId, number> = { body: 1024, chassis: 768, wFN: 256, wFF: 256, wRN: 256, wRF: 256 };
+
+function decodeDataUrl(url: string): ArrayBuffer {
+  const bin = atob(url.slice(url.indexOf(',') + 1));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out.buffer;
+}
 
 export class Truck {
   nodes = {} as Record<PartId, Node>;
@@ -46,22 +68,48 @@ export class Truck {
   readonly root = new THREE.Group();
   readonly driver = screwdriver();
   readonly stands = new THREE.Group();
+  private trim: { mat: THREE.MeshStandardMaterial; color: THREE.Color; rough: number }[] = [];
+  private screwTemplate!: THREE.Object3D;
 
-  constructor(readonly world: World, seed: number) {
+  static async load(world: World, seed: number): Promise<Truck> {
+    const gltf = await new GLTFLoader().parseAsync(decodeDataUrl(truckGlb), '');
+    return new Truck(world, gltf.scene, seed);
+  }
+
+  private constructor(readonly world: World, scene: THREE.Object3D, seed: number) {
     world.scene.add(this.root);
-    PART_IDS.forEach((id, i) => this.makeNode(id, seed + i * 7919));
+    scene.traverse((o) => {
+      if (o instanceof THREE.Mesh) { o.castShadow = true; o.receiveShadow = true; }
+    });
+    PART_IDS.forEach((id, i) => this.makeNode(id, scene, seed + i * 7919));
     for (const id of WHEEL_IDS) {
-      const t = tire();
-      this.nodes[id].group.add(t.group);
-      this.wheels[id] = { id, tire: t.group, tireMat: t.mat, tireOn: true };
+      const tire = this.nodes[id].group.getObjectByName('tire_' + id.slice(1))!;
+      this.wheels[id] = { id, tire, tireOn: true };
     }
+    // Trim materials start grimy and get cleaned during the rebuild.
+    const seen = new Set<THREE.Material>();
+    for (const n of Object.values(this.nodes)) {
+      n.group.traverse((o) => {
+        if (!(o instanceof THREE.Mesh) || o === n.mesh) return;
+        for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+          if (!(m instanceof THREE.MeshStandardMaterial) || seen.has(m)) continue;
+          seen.add(m);
+          this.trim.push({ mat: m, color: m.color.clone(), rough: m.roughness });
+        }
+      });
+    }
+    this.setTrimClean(false);
+
+    this.screwTemplate = scene.getObjectByName('Screw')!;
+    this.screwTemplate.removeFromParent();
 
     const d = dish();
     d.position.copy(DISH_POS);
     world.scene.add(d);
-    for (const x of [-0.6, 0.6]) for (const z of [-0.7, 0.7]) {
+    for (const x of [-0.6, 0.6]) for (const z of [-0.62, 0.62]) {
       const s = jackStand();
       s.position.set(x, 0, z);
+      s.scale.y = 1.4 / 1.48;
       this.stands.add(s);
     }
     world.scene.add(this.stands);
@@ -70,53 +118,36 @@ export class Truck {
     this.driver.scale.setScalar(1.5);
     world.scene.add(this.driver);
 
-    // Body: two screws on each side, low on the doors.
-    for (const z of [1, -1]) for (const x of [188, 232]) {
-      this.addScrew('body', new THREE.Vector3(x / U, -150 / U, z * 1.03), new THREE.Vector3(0, 0, z));
+    // Two screws low on each door hold the body to the frame.
+    for (const z of [1, -1]) for (const x of [-0.22, 0.22]) {
+      this.addScrew('body', new THREE.Vector3(x, 1.85, z * 1.0), new THREE.Vector3(0, 0, z));
     }
-    // One center screw holding each wheel on its outer face.
-    for (const id of WHEEL_IDS) {
-      const z = id.endsWith('N') ? 1 : -1;
-      this.addScrew(id, new THREE.Vector3(0, 0, z * 0.21), new THREE.Vector3(0, 0, z));
-    }
+    // One screw in each hub (wheels are modeled with their outer face toward local +z).
+    for (const id of WHEEL_IDS) this.addScrew(id, new THREE.Vector3(0, 0, 0.29), new THREE.Vector3(0, 0, 1));
   }
 
-  private makeNode(id: PartId, seed: number) {
-    const def = PARTS[id];
-    const surf = new PartSurface(def, seed);
-    surf.compose();
-    const tex = new THREE.CanvasTexture(surf.composed.c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 4;
-    const mat = new THREE.MeshPhysicalMaterial({ map: tex, roughness: 0.7, metalness: 0.25, clearcoat: 0, clearcoatRoughness: 0.15 });
-    const mesh = new THREE.Mesh(partGeometry(def), mat);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    mesh.userData.part = id;
-    const group = new THREE.Group();
-    group.add(mesh);
-    const isWheel = id.startsWith('w');
-    let home: THREE.Vector3;
-    let center: THREE.Vector3;
-    if (isWheel) {
-      // Center the rim on the group origin so the group sits at the axle.
-      mesh.position.set(-0.5, 0.5, 0);
-      center = new THREE.Vector3();
-      home = new THREE.Vector3(id[1] === 'F' ? 1.2 : -1.2, 1.0, id[2] === 'N' ? 1.25 : -1.25);
-    } else if (id === 'body') {
-      center = new THREE.Vector3(2.1, -0.88, 0);
-      home = new THREE.Vector3(-2.1, 3.32, 0);
-    } else {
-      center = new THREE.Vector3(2.3, -0.48, 0);
-      home = new THREE.Vector3(-2.3, 1.81, 0);
-    }
-    group.position.copy(home);
+  private makeNode(id: PartId, scene: THREE.Object3D, seed: number) {
+    const group = scene.getObjectByName(GROUP_NAMES[id])!;
+    const mesh = scene.getObjectByName(SCRUB_NAMES[id]) as THREE.Mesh;
+    const surf = new Surface3D(mesh.geometry, TEX_SIZE[id], { oldPaint: id === 'body' ? OLD_PAINT : null, seed });
+    const mat = new THREE.MeshPhysicalMaterial({
+      map: surf.map, roughnessMap: surf.ormMap, metalnessMap: surf.ormMap,
+      roughness: 1, metalness: 1, clearcoat: 0, clearcoatRoughness: 0.12,
+    });
+    mesh.material = mat;
     this.root.add(group);
-    this.nodes[id] = { id, def, surf, tex, mat, mesh, group, home, center, removed: false };
+    const box = new THREE.Box3().setFromBufferAttribute(mesh.geometry.attributes.position as THREE.BufferAttribute);
+    const center = box.getCenter(new THREE.Vector3()).applyMatrix4(mesh.matrix);
+    this.nodes[id] = {
+      id, surf, mat, mesh, group, center, removed: false,
+      home: group.position.clone(), homeQuat: group.quaternion.clone(),
+    };
   }
 
   private addScrew(part: PartId, local: THREE.Vector3, axis: THREE.Vector3) {
-    const mesh = screw();
+    const mesh = this.screwTemplate.clone();
+    mesh.position.set(0, 0, 0);
+    mesh.traverse((o) => { if (o instanceof THREE.Mesh) { o.material = screwMats.rusty; o.castShadow = true; } });
     const s: Screw = { mesh, part, local, axis, state: 'in', progress: 0, spin: 0, dishSpot: new THREE.Vector3() };
     const i = this.screws.length;
     const a = i * 2.4, r = 0.08 + (i % 4) * 0.08;
@@ -145,7 +176,7 @@ export class Truck {
     if (!s) { this.driver.visible = false; return; }
     const axis = this.screwAxisWorld(s);
     this.driver.visible = true;
-    this.driver.position.copy(this.screwWorld(s)).addScaledVector(axis, 0.05);
+    this.driver.position.copy(this.screwWorld(s)).addScaledVector(axis, 0.06);
     this.driver.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), axis);
     this.driver.rotateZ(s.spin);
   }
@@ -166,7 +197,6 @@ export class Truck {
     const node = this.nodes[s.part];
     s.progress = 1;
     s.spin = 0;
-    // Work out the target pose in world space, then fly there and re-parent.
     const tmp = new THREE.Object3D();
     node.group.add(tmp);
     tmp.position.copy(s.local).addScaledVector(s.axis, BACK_OUT);
@@ -184,40 +214,40 @@ export class Truck {
     this.world.tweens.add(0.55, (k) => s.mesh.quaternion.slerpQuaternions(fromQ, toQ, k));
   }
 
-  setScrewsShiny(on: boolean) { for (const s of this.screws) setScrewShiny(s.mesh, on); }
+  setScrewsShiny(on: boolean) {
+    for (const s of this.screws) s.mesh.traverse((o) => { if (o instanceof THREE.Mesh) o.material = on ? screwMats.shiny : screwMats.rusty; });
+  }
 
-  setTiresClean(on: boolean) {
-    for (const w of Object.values(this.wheels)) {
-      w.tireMat.color.set(on ? '#17171a' : '#4a3f33');
-      w.tireMat.roughness = on ? 0.55 : 0.95;
+  /** Grimy vs clean trim, glass and tires. */
+  setTrimClean(on: boolean) {
+    const grime = new THREE.Color('#5b4632');
+    for (const t of this.trim) {
+      t.mat.color.copy(t.color);
+      t.mat.roughness = t.rough;
+      if (!on) {
+        t.mat.color.multiplyScalar(0.6).lerp(grime, 0.3);
+        t.mat.roughness = Math.min(1, t.rough + 0.35);
+      }
     }
   }
 
-  /** Re-upload any part textures that changed. */
-  refresh() {
-    for (const n of Object.values(this.nodes)) if (n.surf.compose()) n.tex.needsUpdate = true;
+  /** Push changed texture texels to the GPU. */
+  refresh(dt: number) {
+    for (const n of Object.values(this.nodes)) n.surf.update(dt);
   }
 
   /** Move a node so its visual center lands on `c` (world, root is at origin). */
   placeCenter(id: PartId, c: THREE.Vector3, dur = 0.8, height = 0.6) {
     const n = this.nodes[id];
-    const to = c.clone().sub(n.center);
+    const to = c.clone().sub(n.center.clone().applyQuaternion(n.group.quaternion));
     if (dur <= 0) n.group.position.copy(to);
     else this.world.tweens.arc(n.group, to, dur, height);
   }
 
   goHome(id: PartId, dur = 0.8) {
     const n = this.nodes[id];
+    n.group.quaternion.copy(n.homeQuat);
     if (dur <= 0) n.group.position.copy(n.home);
     else this.world.tweens.arc(n.group, n.home.clone(), dur, 0.8);
   }
-
-  meshes(ids: PartId[]) { return ids.map((id) => this.nodes[id].mesh); }
-
-  /** Map a raycast hit on a part mesh to part-local texture units. */
-  static hitLocal(n: Node, uv: THREE.Vector2) {
-    return { x: uv.x * n.def.w, y: (1 - uv.y) * n.def.h };
-  }
 }
-
-export { RES };

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Game, Stage } from '../game';
-import { PART_IDS, WHEEL_IDS } from '../parts';
+import { PART_IDS, WHEEL_IDS } from '../truck';
 import { star, text, W } from '../ui';
 import { frameTruck } from './apart';
 

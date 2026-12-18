@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Game, Ptr, Stage } from '../game';
-import { WHEEL_IDS, WheelId } from '../parts';
 import { tireLever } from '../three/models';
+import { WHEEL_IDS, WheelId } from '../truck';
 
 const GRID: [number, number][] = [[-1.15, 3.45], [1.15, 3.45], [-1.15, 1.15], [1.15, 1.15]];
 const Z = 1;
@@ -35,7 +35,7 @@ export class TireStage implements Stage {
       w.tireOn = mode === 'off';
     });
     if (mode === 'on') {
-      t.setTiresClean(true);
+      t.setTrimClean(true);
       g.toast('Tires washed and shiny!');
     }
     this.lever.visible = false;

@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import type { Game, Ptr, Stage } from '../game';
-import { PartId, WHEEL_IDS } from '../parts';
-import { Screw } from '../truck';
+import { PartId, Screw, WHEEL_IDS } from '../truck';
 import { dist } from '../util';
 
 const MOVABLE: PartId[] = ['body', ...WHEEL_IDS];
@@ -75,7 +74,8 @@ export class DisassembleStage extends ScrewStage implements Stage {
   }
 
   private screwsLeft(side?: 1 | -1) {
-    return this.g.truck.screws.some((s) => s.state === 'in' && (side === undefined || Math.sign(s.axis.z) === side));
+    const t = this.g.truck;
+    return t.screws.some((s) => s.state === 'in' && (side === undefined || Math.sign(t.screwAxisWorld(s).z) === side));
   }
 
   instruction() {
@@ -139,6 +139,7 @@ export class RebuildStage extends ScrewStage implements Stage {
     const t = g.truck;
     frameTruck(g);
     t.setScrewsShiny(true);
+    t.setTrimClean(true);
     t.nodes.chassis.group.visible = true;
     t.stands.visible = true;
     t.goHome('chassis', 0.9);
@@ -147,7 +148,7 @@ export class RebuildStage extends ScrewStage implements Stage {
       n.removed = true;
       n.group.visible = false;
       n.group.position.copy(n.home);
-      n.group.rotation.set(0, 0, 0);
+      n.group.quaternion.copy(n.homeQuat);
       const ghost = new THREE.Group();
       ghost.position.copy(n.home);
       for (const child of n.group.children) {
@@ -174,7 +175,8 @@ export class RebuildStage extends ScrewStage implements Stage {
   instruction() {
     if (this.done) return 'Good as new!';
     if (this.ghosts.size) return 'Tap a glowing outline to put the part back';
-    if (this.g.truck.screws.some((s) => s.state !== 'in' && s.axis.z > 0)) return 'Press and hold a green ring to screw it in';
+    const t = this.g.truck;
+    if (t.screws.some((s) => s.state !== 'in' && t.screwAxisWorld(s).z > 0)) return 'Press and hold a green ring to screw it in';
     return 'Spin the truck to finish the other side';
   }
 

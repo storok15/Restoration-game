@@ -34,7 +34,7 @@ export const HUD_BOTTOM = 1000;
 export const NEXT_BTN: Rect = { x: 190, y: 1118, w: 340, h: 96 };
 
 export class Game {
-  readonly truck: Truck;
+
   readonly sfx = new Sfx();
   stage!: Stage;
   stageIndex = 0;
@@ -45,8 +45,11 @@ export class Game {
   private toastT = 0;
   private orbiting: Ptr | null = null;
 
-  constructor(readonly world: World, readonly toLogical: (cx: number, cy: number) => { x: number; y: number }) {
-    this.truck = new Truck(world, Math.floor(Math.random() * 1e9));
+  constructor(
+    readonly world: World,
+    readonly truck: Truck,
+    readonly toLogical: (cx: number, cy: number) => { x: number; y: number },
+  ) {
     this.goto(0);
   }
 
@@ -103,7 +106,7 @@ export class Game {
     this.toastT = Math.max(0, this.toastT - dt);
     this.stage.update(dt);
     this.world.update(dt);
-    this.truck.refresh();
+    this.truck.refresh(dt);
   }
 
   /** Grab the rusty truck from the rendered frame for the before/after photo. */

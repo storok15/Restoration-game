@@ -1,6 +1,7 @@
 import { Game, HUD_BOTTOM, HUD_TOP, Ptr } from './game';
 import { World } from './three/world';
-import { H, W } from './ui';
+import { Truck } from './truck';
+import { H, text, W } from './ui';
 
 const gl = document.getElementById('gl') as HTMLCanvasElement;
 const hud = document.getElementById('hud') as HTMLCanvasElement;
@@ -9,7 +10,7 @@ const world = new World(gl);
 
 let scale = 1, ox = 0, oy = 0, dpr = 1;
 const toLogical = (cx: number, cy: number) => ({ x: (cx - ox) / scale, y: (cy - oy) / scale });
-const game = new Game(world, toLogical);
+let game: Game | null = null;
 
 function resize() {
   dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -32,13 +33,13 @@ hud.addEventListener('pointerdown', (e) => {
   if (active !== null) return;
   active = e.pointerId;
   hud.setPointerCapture(e.pointerId);
-  game.down(ptr(e));
+  game?.down(ptr(e));
 });
-hud.addEventListener('pointermove', (e) => { if (e.pointerId === active) game.move(ptr(e)); });
+hud.addEventListener('pointermove', (e) => { if (e.pointerId === active) game?.move(ptr(e)); });
 const end = (e: PointerEvent) => {
   if (e.pointerId !== active) return;
   active = null;
-  game.up(ptr(e));
+  game?.up(ptr(e));
 };
 hud.addEventListener('pointerup', end);
 hud.addEventListener('pointercancel', end);
@@ -48,17 +49,24 @@ let frames = 0;
 function frame(now: number) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
-  game.update(dt);
+  if (game) game.update(dt);
+  else world.update(dt);
   world.render();
   // Snapshot the rusty truck once the camera has settled, for the before/after photo.
-  if (!game.before && game.stageIndex === 0 && ++frames >= 40) game.captureBefore(gl);
+  if (game && !game.before && game.stageIndex === 0 && ++frames >= 40) game.captureBefore(gl);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, hud.width, hud.height);
   ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * ox, dpr * oy);
-  game.hud(ctx);
+  if (game) game.hud(ctx);
+  else text(ctx, 'Opening the barn…', W / 2, H / 2, 32, '#fbbf24');
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
-// Exposed for automated play-testing.
-(window as unknown as { __game: Game }).__game = game;
+// Let the loading text paint before the heavy texture setup.
+setTimeout(async () => {
+  const truck = await Truck.load(world, Math.floor(Math.random() * 1e9));
+  game = new Game(world, truck, toLogical);
+  // Exposed for automated play-testing.
+  (window as unknown as { __game: Game }).__game = game;
+}, 50);

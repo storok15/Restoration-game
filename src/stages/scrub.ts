@@ -1,8 +1,7 @@
 import * as THREE from 'three';
 import type { Game, Job, Ptr, Stage } from '../game';
-import { PartId, PARTS, WHEEL_IDS } from '../parts';
-import { airbrush, sandblaster, scraper, U } from '../three/models';
-import { Node, Truck } from '../truck';
+import { airbrush, sandblaster, scraper } from '../three/models';
+import { Node, OLD_PAINT, PartId, WHEEL_IDS } from '../truck';
 import { progressBar, text, W } from '../ui';
 import { dist, Vec } from '../util';
 
@@ -17,7 +16,7 @@ const ALL: Place[] = [
 
 const CONFIG: Record<Job, { layout: Place[]; frame: [number, number, number]; radius: number; strength: number; label: string; hint: string; bar: string }> = {
   strip: {
-    layout: [{ id: 'body', x: 0, y: 2.4 }], frame: [4.7, 2.6, 2.4],
+    layout: [{ id: 'body', x: 0, y: 2.4 }], frame: [5.3, 2.8, 2.4],
     radius: 0.3, strength: 0.35, label: 'Old paint removed', hint: 'Rub the body to scrape off the old paint', bar: '#f87171',
   },
   blast: {
@@ -145,19 +144,20 @@ export class ScrubStage implements Stage {
   private stampAt(p: Ptr): boolean {
     const nodes = this.nodes();
     const hit = this.g.world.pick(p.cx, p.cy, nodes.map((n) => n.mesh));
-    if (!hit || !hit.uv || !hit.face) return false;
+    if (!hit || !hit.face) return false;
     const node = nodes.find((n) => n.mesh === hit.object)!;
-    const l = Truck.hitLocal(node, hit.uv);
-    const r = this.cfg.radius * U, { strength } = this.cfg;
-    if (this.job === 'strip') node.surf.erase(['old'], l.x, l.y, r, strength);
-    else if (this.job === 'blast') node.surf.erase(['old', 'rust'], l.x, l.y, r, strength);
-    else node.surf.spray(l.x, l.y, r, strength, this.color);
+    const lp = node.mesh.worldToLocal(hit.point.clone());
+    const ln = hit.face.normal;
+    const { radius: r, strength } = this.cfg;
+    if (this.job === 'strip') node.surf.erase(['old'], lp, ln, r, strength);
+    else if (this.job === 'blast') node.surf.erase(['old', 'rust'], lp, ln, r, strength);
+    else node.surf.spray(lp, ln, r, strength, this.color);
     this.dirty = true;
     this.hitPoint.copy(hit.point);
     this.hitNormal.copy(hit.face.normal).transformDirection(hit.object.matrixWorld);
     const toCam = this.g.world.camera.position.clone().sub(hit.point);
     if (this.hitNormal.dot(toCam) < 0) this.hitNormal.negate();
-    this.particles(node.surf.hit(l.x, l.y));
+    this.particles(true);
     return true;
   }
 
@@ -186,7 +186,7 @@ export class ScrubStage implements Stage {
         w.coarse.spawn({
           pos: P.clone().add(new THREE.Vector3(rnd(0.2), rnd(0.2), 0)),
           vel: n.clone().multiplyScalar(1 + Math.random()).add(new THREE.Vector3(rnd(1.5), 0.5 + Math.random(), rnd(0.5))),
-          color: PARTS.body.oldPaint!, life: 1.4, gravity: 9,
+          color: OLD_PAINT, life: 1.4, gravity: 9,
         });
       }
     } else {
@@ -251,6 +251,6 @@ export class ScrubStage implements Stage {
         ctx.stroke();
       }
     }
-    if (this.progress < PASS) text(ctx, `Reach ${PASS * 100}% to continue · drag empty space to turn`, W / 2, 1166, 22, 'rgba(255,255,255,0.55)', 'center', '600');
+    if (this.progress < PASS) text(ctx, `Reach ${PASS * 100}% · drag empty space to turn and tilt`, W / 2, 1166, 22, 'rgba(255,255,255,0.55)', 'center', '600');
   }
 }

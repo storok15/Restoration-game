@@ -35,7 +35,7 @@ export class World {
 
     const pmrem = new THREE.PMREMGenerator(r);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.55;
+    this.scene.environmentIntensity = 0.35;
     this.scene.background = new THREE.Color('#1e252e');
 
     this.scene.add(new THREE.HemisphereLight('#dfe8ff', '#3a2a1a', 0.7));

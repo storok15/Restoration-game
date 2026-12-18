@@ -1,75 +1,5 @@
 // Procedural 3D models: truck parts (extruded from their 2D profiles), tires, screws, tools and props.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { PartDef } from '../parts';
-import { PathSink } from '../shapes';
-
-/** Part units per world unit. */
-export const U = 100;
-
-/** Builds Three.js shapes from PathSink calls (flipping y, since canvas y points down). */
-class ShapeSink implements PathSink {
-  shapes: THREE.Shape[] = [];
-  private cur: THREE.Shape | null = null;
-  moveTo(x: number, y: number) { this.cur = new THREE.Shape(); this.shapes.push(this.cur); this.cur.moveTo(x / U, -y / U); }
-  lineTo(x: number, y: number) { this.cur!.lineTo(x / U, -y / U); }
-  quadraticCurveTo(cx: number, cy: number, x: number, y: number) { this.cur!.quadraticCurveTo(cx / U, -cy / U, x / U, -y / U); }
-  arc(cx: number, cy: number, r: number, a0: number, a1: number, ccw = false) { this.cur!.absarc(cx / U, -cy / U, r / U, -a0, -a1, !ccw); }
-  closePath() { this.cur!.closePath(); }
-}
-
-/** Extrudes a part's profile pieces; UVs are a planar side projection matching the part texture. */
-export function partGeometry(def: PartDef): THREE.BufferGeometry {
-  const geos = def.pieces.map((p) => {
-    const sink = new ShapeSink();
-    p.build(sink);
-    const g = new THREE.ExtrudeGeometry(sink.shapes, {
-      depth: p.depth, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.025, bevelSegments: 3, curveSegments: 24,
-    });
-    g.translate(0, 0, p.z - p.depth / 2);
-    return g;
-  });
-  const geo = geos.length > 1 ? mergeGeometries(geos, false)! : geos[0];
-  const pos = geo.attributes.position;
-  const uv = new Float32Array(pos.count * 2);
-  for (let i = 0; i < pos.count; i++) {
-    uv[i * 2] = (pos.getX(i) * U) / def.w;
-    uv[i * 2 + 1] = 1 + (pos.getY(i) * U) / def.h;
-  }
-  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  return geo;
-}
-
-// ---------- Tire ----------
-
-export function tire(): { group: THREE.Group; mat: THREE.MeshStandardMaterial } {
-  const mat = new THREE.MeshStandardMaterial({ color: '#4a3f33', roughness: 0.95, metalness: 0 });
-  const g = new THREE.Group();
-  const R = 1.0, r = 0.47, hw = 0.32, c = 0.1;
-  const prof = [
-    new THREE.Vector2(r, -hw + 0.04), new THREE.Vector2(r + 0.06, -hw),
-    new THREE.Vector2(R - c, -hw), new THREE.Vector2(R - c * 0.3, -hw + c * 0.3), new THREE.Vector2(R - 0.06, -hw + c),
-    new THREE.Vector2(R - 0.06, hw - c), new THREE.Vector2(R - c * 0.3, hw - c * 0.3), new THREE.Vector2(R - c, hw),
-    new THREE.Vector2(r + 0.06, hw), new THREE.Vector2(r, hw - 0.04),
-  ];
-  const body = new THREE.Mesh(new THREE.LatheGeometry(prof, 48), mat);
-  body.rotation.x = Math.PI / 2;
-  g.add(body);
-  // Tread lugs, staggered.
-  const lug = new THREE.BoxGeometry(0.16, 0.1, 0.3);
-  for (let i = 0; i < 24; i++) {
-    const a = (i / 24) * Math.PI * 2;
-    for (const side of [-1, 1]) {
-      const m = new THREE.Mesh(lug, mat);
-      const aa = a + (side > 0 ? Math.PI / 24 : 0);
-      m.position.set(Math.cos(aa) * (R - 0.02), Math.sin(aa) * (R - 0.02), side * 0.15);
-      m.rotation.z = aa + Math.PI / 2;
-      g.add(m);
-    }
-  }
-  g.traverse((o) => { o.castShadow = true; });
-  return { group: g, mat };
-}
 
 // ---------- Screws ----------
 
@@ -78,44 +8,6 @@ export const screwMats = {
   shiny: new THREE.MeshStandardMaterial({ color: '#e6e9ee', roughness: 0.2, metalness: 1 }),
   slot: new THREE.MeshStandardMaterial({ color: '#111', roughness: 1 }),
 };
-
-/** A Phillips screw whose head faces +z and shaft goes into -z. */
-export function screw(): THREE.Group {
-  const g = new THREE.Group();
-  const head = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.045, 24), screwMats.rusty);
-  head.rotation.x = Math.PI / 2;
-  head.name = 'metal';
-  g.add(head);
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(0.085, 24, 8, 0, Math.PI * 2, 0, Math.PI / 2), screwMats.rusty);
-  dome.scale.y = 0.35;
-  dome.rotation.x = Math.PI / 2;
-  dome.position.z = 0.022;
-  dome.name = 'metal';
-  g.add(dome);
-  for (const rot of [0, Math.PI / 2]) {
-    const s = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.022, 0.03), screwMats.slot);
-    s.position.z = 0.04;
-    s.rotation.z = rot;
-    g.add(s);
-  }
-  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.02, 0.26, 12), screwMats.rusty);
-  shaft.rotation.x = Math.PI / 2;
-  shaft.position.z = -0.15;
-  shaft.name = 'metal';
-  g.add(shaft);
-  for (let i = 0; i < 6; i++) {
-    const t = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.008, 6, 16), screwMats.rusty);
-    t.position.z = -0.05 - i * 0.035;
-    t.name = 'metal';
-    g.add(t);
-  }
-  g.traverse((o) => { o.castShadow = true; });
-  return g;
-}
-
-export function setScrewShiny(g: THREE.Object3D, shiny: boolean) {
-  g.traverse((o) => { if (o instanceof THREE.Mesh && o.name === 'metal') o.material = shiny ? screwMats.shiny : screwMats.rusty; });
-}
 
 // ---------- Tools (tip at origin, tool body extending along +z) ----------
 
