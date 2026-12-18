@@ -183,7 +183,12 @@ export class Truck {
   private addScrew(part: PartId, local: THREE.Vector3, axis: THREE.Vector3) {
     const mesh = this.screwTemplate.clone();
     mesh.position.set(0, 0, 0);
-    mesh.traverse((o) => { if (o instanceof THREE.Mesh) { o.material = screwMats.rusty; o.castShadow = true; } });
+    mesh.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      o.userData.recess = (o.material as THREE.Material).name === 'screw_recess';
+      o.material = o.userData.recess ? screwMats.slot : screwMats.rusty;
+      o.castShadow = true;
+    });
     const s: Screw = { mesh, part, local, axis, state: 'in', progress: 0, spin: 0, dishSpot: new THREE.Vector3() };
     const i = this.screws.length;
     const a = i * 2.4, r = 0.08 + (i % 4) * 0.08;
@@ -251,7 +256,11 @@ export class Truck {
   }
 
   setScrewsShiny(on: boolean) {
-    for (const s of this.screws) s.mesh.traverse((o) => { if (o instanceof THREE.Mesh) o.material = on ? screwMats.shiny : screwMats.rusty; });
+    for (const s of this.screws) {
+      s.mesh.traverse((o) => {
+        if (o instanceof THREE.Mesh && !o.userData.recess) o.material = on ? screwMats.shiny : screwMats.rusty;
+      });
+    }
   }
 
   /** Grimy vs clean trim, glass and tires. */

@@ -34,7 +34,7 @@ const CONFIG: Record<Job, { layout: Place[]; frame: [number, number, number]; ra
 
 export const COLORS = ['#d62828', '#f77f00', '#fcbf49', '#2a9d8f', '#1d4ed8', '#7b2cbf', '#16161a', '#f1f1f1'];
 /** Swatch centers: 8 fit on one row; bought colors make it a second row. */
-function swatchPos(i: number, n: number): Vec {
+export function swatchPos(i: number, n: number): Vec {
   const perRow = n > 8 ? Math.ceil(n / 2) : n;
   const row = Math.floor(i / perRow), col = i % perRow;
   const gap = Math.min(80, 600 / Math.max(1, perRow - 1));

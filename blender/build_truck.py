@@ -54,6 +54,8 @@ M = {
     'glass': mat('glass', srgb('#1d3550'), 0.2, 0.05, alpha=0.75),
     'head': mat('headlight', srgb('#fff6d8'), 0.0, 0.1, emit=srgb('#fff1c0')),
     'tail': mat('taillight', srgb('#c3161c'), 0.0, 0.2, emit=srgb('#ff2020')),
+    'screw': mat('screw_metal', srgb('#c9ced6'), 1.0, 0.3),
+    'recess': mat('screw_recess', srgb('#0b0b0c'), 0.0, 0.9),
     'amber': mat('amber', srgb('#f59e0b'), 0.0, 0.2, emit=srgb('#ffb020')),
 }
 
@@ -444,18 +446,45 @@ for wid, x, y in (('FN', 1.2, -1.25), ('FF', 1.2, 1.25), ('RN', -1.2, -1.25), ('
 # ---------------------------------------------------------------- screw template (head toward -Y)
 
 def make_screw():
-    parts = [cyl('head', 0.085, 0.04, (0, -0.02, 0), 'Y', M['chrome'], segs=24)]
-    parts.append(sphere('dome', 0.085, (0, -0.04, 0), M['chrome'], scale=(1, 0.35, 1)))
-    shaft = cyl('shaft', 0.032, 0.26, (0, 0.15, 0), 'Y', M['chrome'], segs=12, r2=0.02)
+    """Phillips pan-head screw: domed head with a tapered cross recess, threaded shank.
+    The recess faces get their own material (screw_recess) so the game can shade them dark."""
+    # Lathe the pan head around Y (underside at y=0, top of the dome toward -Y).
+    prof = [(0.0, 0.0), (0.098, 0.0), (0.1, -0.008), (0.1, -0.022), (0.094, -0.038), (0.08, -0.05),
+            (0.058, -0.058), (0.03, -0.062), (0.0, -0.063)]
+    bm = bmesh.new()
+    seg = 40
+    ring_prof = prof[1:-1]
+    rings = []
+    for k in range(seg):
+        a = TAU * k / seg
+        rings.append([bm.verts.new((math.cos(a) * r, y, math.sin(a) * r)) for r, y in ring_prof])
+    bottom = bm.verts.new((0, prof[0][1], 0))
+    top = bm.verts.new((0, prof[-1][1], 0))
+    for k in range(seg):
+        a, b = rings[k], rings[(k + 1) % seg]
+        for m in range(len(ring_prof) - 1):
+            bm.faces.new([a[m], a[m + 1], b[m + 1], b[m]])
+        bm.faces.new([bottom, a[0], b[0]])
+        bm.faces.new([top, b[-1], a[-1]])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    head = mesh_obj('head', bm, M['screw'])
+    # Cross recess: two slots, trimmed by an upside-down cone so they taper to a point.
+    for size in ((0.15, 0.06, 0.024), (0.024, 0.06, 0.15)):
+        slot = box('slot', size, (0, -0.06, 0))
+        boolean(slot, cyl('cone', 0.004, 0.056, (0, -0.062, 0), 'Y', r2=0.125, segs=24), 'INTERSECT')
+        boolean(head, slot)
+    me = head.data
+    me.materials.append(M['recess'])
+    for poly in me.polygons:
+        c = poly.center
+        if math.hypot(c.x, c.z) < 0.074 and abs(poly.normal.y) < 0.93 and c.y > -0.064:
+            poly.material_index = 1
+    parts = [head]
+    shaft = cyl('shaft', 0.034, 0.26, (0, 0.13, 0), 'Y', M['screw'], segs=16, r2=0.02)
     parts.append(shaft)
-    for i in range(6):
-        t = cyl('thread', 0.04, 0.012, (0, 0.05 + i * 0.035, 0), 'Y', M['chrome'], segs=12)
-        parts.append(t)
+    for i in range(7):
+        parts.append(cyl('thread', 0.043 - i * 0.002, 0.012, (0, 0.03 + i * 0.033, 0), 'Y', M['screw'], segs=16))
     s = join('Screw', parts)
-    for rot in (0, math.pi / 2):
-        cut = box('slot', (0.12, 0.05, 0.024), (0, -0.07, 0))
-        cut.rotation_euler = (0, rot, 0)
-        boolean(s, cut)
     s.location = (3.5, -2.5, 0.1)
     return s
 make_screw()

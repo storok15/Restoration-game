@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Sfx } from './audio';
 import { DisassembleStage, RebuildStage } from './stages/apart';
 import { RevealStage } from './stages/bookends';
-import { BlastStage } from './stages/blast';
+import { BoothStage } from './stages/booth';
 import { ScrubStage } from './stages/scrub';
 import { TireStage } from './stages/tires';
 import { TitleStage } from './stages/title';
@@ -69,8 +69,8 @@ export class Game {
       () => new DisassembleStage(this),
       () => new TireStage(this, 'off'),
       () => new ScrubStage(this, 'strip'),
-      () => new BlastStage(this),
-      () => new ScrubStage(this, 'paint'),
+      () => new BoothStage(this, 'blast'),
+      () => new BoothStage(this, 'paint'),
       () => new TireStage(this, 'on'),
       () => new RebuildStage(this),
       () => new RevealStage(this),
