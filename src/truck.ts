@@ -8,24 +8,43 @@ import { dish, jackStand, screwdriver, screwMats } from './three/models';
 import { World } from './three/world';
 
 export type WheelId = 'wFN' | 'wFF' | 'wRN' | 'wRF';
-export type PartId = 'body' | 'chassis' | WheelId;
+export type BumperId = 'bumperF' | 'bumperR';
+export type GlassId = 'gWS' | 'gRW' | 'gN' | 'gF';
+/** Parts with metal surfaces that get stripped, blasted and painted. */
+export type PartId = 'body' | 'chassis' | BumperId | WheelId;
+/** Everything that comes off the truck, including the glass. */
+export type PieceId = PartId | GlassId;
 export const WHEEL_IDS: WheelId[] = ['wFN', 'wFF', 'wRN', 'wRF'];
-export const PART_IDS: PartId[] = ['body', 'chassis', ...WHEEL_IDS];
+export const BUMPER_IDS: BumperId[] = ['bumperF', 'bumperR'];
+export const GLASS_IDS: GlassId[] = ['gWS', 'gRW', 'gN', 'gF'];
+export const PART_IDS: PartId[] = ['body', 'chassis', ...BUMPER_IDS, ...WHEEL_IDS];
+export const PIECE_IDS: PieceId[] = [...PART_IDS, ...GLASS_IDS];
+export const PART_NAMES: Record<PieceId, string> = {
+  body: 'body', chassis: 'frame', bumperF: 'front bumper', bumperR: 'rear bumper',
+  wFN: 'front right rim', wFF: 'front left rim', wRN: 'rear right rim', wRF: 'rear left rim',
+  gWS: 'windshield', gRW: 'rear window', gN: 'right window', gF: 'left window',
+};
 export const OLD_PAINT = '#b0483a';
 
-export interface Node {
-  id: PartId;
-  surf: Surface3D;
-  mat: THREE.MeshPhysicalMaterial;
-  /** The scrubbable mesh. */
-  mesh: THREE.Mesh;
-  /** Positioned object holding the part (and its trim, glass or tire). */
+/** Anything that can be taken off and put back. */
+export interface Piece {
+  id: PieceId;
+  /** Positioned object holding the part (and its trim or tire). */
   group: THREE.Object3D;
   home: THREE.Vector3;
   homeQuat: THREE.Quaternion;
   /** Offset from the group origin to the part's visual center. */
   center: THREE.Vector3;
   removed: boolean;
+}
+
+/** A metal part with a live rust/paint surface. */
+export interface Node extends Piece {
+  id: PartId;
+  surf: Surface3D;
+  mat: THREE.MeshPhysicalMaterial;
+  /** The scrubbable mesh. */
+  mesh: THREE.Mesh;
 }
 
 export interface Wheel { id: WheelId; tire: THREE.Object3D; tireOn: boolean }
@@ -46,13 +65,18 @@ export interface Screw {
 export const DISH_POS = new THREE.Vector3(2.65, 0, 2.55);
 const BACK_OUT = 0.24;
 
-const GROUP_NAMES: Record<PartId, string> = {
-  body: 'Body', chassis: 'Chassis', wFN: 'Wheel_FN', wFF: 'Wheel_FF', wRN: 'Wheel_RN', wRF: 'Wheel_RF',
+const GROUP_NAMES: Record<PieceId, string> = {
+  body: 'Body', chassis: 'Chassis', bumperF: 'Bumper_F', bumperR: 'Bumper_R',
+  wFN: 'Wheel_FN', wFF: 'Wheel_FF', wRN: 'Wheel_RN', wRF: 'Wheel_RF',
+  gWS: 'Windshield', gRW: 'Rear_Window', gN: 'Window_N', gF: 'Window_F',
 };
 const SCRUB_NAMES: Record<PartId, string> = {
-  body: 'body_shell', chassis: 'chassis_frame', wFN: 'rim_FN', wFF: 'rim_FF', wRN: 'rim_RN', wRF: 'rim_RF',
+  body: 'body_shell', chassis: 'chassis_frame', bumperF: 'bumperF_frame', bumperR: 'bumperR_frame',
+  wFN: 'rim_FN', wFF: 'rim_FF', wRN: 'rim_RN', wRF: 'rim_RF',
 };
-const TEX_SIZE: Record<PartId, number> = { body: 1024, chassis: 768, wFN: 256, wFF: 256, wRN: 256, wRF: 256 };
+const TEX_SIZE: Record<PartId, number> = {
+  body: 1024, chassis: 768, bumperF: 384, bumperR: 384, wFN: 256, wFF: 256, wRN: 256, wRF: 256,
+};
 
 function decodeDataUrl(url: string): ArrayBuffer {
   const bin = atob(url.slice(url.indexOf(',') + 1));
@@ -63,6 +87,7 @@ function decodeDataUrl(url: string): ArrayBuffer {
 
 export class Truck {
   nodes = {} as Record<PartId, Node>;
+  pieces = {} as Record<PieceId, Piece>;
   wheels = {} as Record<WheelId, Wheel>;
   screws: Screw[] = [];
   readonly root = new THREE.Group();
@@ -82,15 +107,21 @@ export class Truck {
       if (o instanceof THREE.Mesh) { o.castShadow = true; o.receiveShadow = true; }
     });
     PART_IDS.forEach((id, i) => this.makeNode(id, scene, seed + i * 7919));
+    for (const id of GLASS_IDS) {
+      const group = scene.getObjectByName(GROUP_NAMES[id])!;
+      this.root.add(group);
+      const center = new THREE.Box3().setFromObject(group).getCenter(new THREE.Vector3());
+      this.pieces[id] = { id, group, center, removed: false, home: group.position.clone(), homeQuat: group.quaternion.clone() };
+    }
     for (const id of WHEEL_IDS) {
       const tire = this.nodes[id].group.getObjectByName('tire_' + id.slice(1))!;
       this.wheels[id] = { id, tire, tireOn: true };
     }
     // Trim materials start grimy and get cleaned during the rebuild.
     const seen = new Set<THREE.Material>();
-    for (const n of Object.values(this.nodes)) {
+    for (const n of Object.values(this.pieces)) {
       n.group.traverse((o) => {
-        if (!(o instanceof THREE.Mesh) || o === n.mesh) return;
+        if (!(o instanceof THREE.Mesh) || o === (n as Node).mesh) return;
         for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
           if (!(m instanceof THREE.MeshStandardMaterial) || seen.has(m)) continue;
           seen.add(m);
@@ -124,6 +155,10 @@ export class Truck {
     }
     // One screw in each hub (wheels are modeled with their outer face toward local +z).
     for (const id of WHEEL_IDS) this.addScrew(id, new THREE.Vector3(0, 0, 0.29), new THREE.Vector3(0, 0, 1));
+    // Two screws through the face of each bumper into the frame arms.
+    for (const [id, x] of [['bumperF', 1], ['bumperR', -1]] as const) {
+      for (const z of [-0.6, 0.6]) this.addScrew(id, new THREE.Vector3(x * 2.33, 1.62, z), new THREE.Vector3(x, 0, 0));
+    }
   }
 
   private makeNode(id: PartId, scene: THREE.Object3D, seed: number) {
@@ -142,6 +177,7 @@ export class Truck {
       id, surf, mat, mesh, group, center, removed: false,
       home: group.position.clone(), homeQuat: group.quaternion.clone(),
     };
+    this.pieces[id] = this.nodes[id];
   }
 
   private addScrew(part: PartId, local: THREE.Vector3, axis: THREE.Vector3) {
@@ -237,15 +273,15 @@ export class Truck {
   }
 
   /** Move a node so its visual center lands on `c` (world, root is at origin). */
-  placeCenter(id: PartId, c: THREE.Vector3, dur = 0.8, height = 0.6) {
-    const n = this.nodes[id];
+  placeCenter(id: PieceId, c: THREE.Vector3, dur = 0.8, height = 0.6) {
+    const n = this.pieces[id];
     const to = c.clone().sub(n.center.clone().applyQuaternion(n.group.quaternion));
     if (dur <= 0) n.group.position.copy(to);
     else this.world.tweens.arc(n.group, to, dur, height);
   }
 
-  goHome(id: PartId, dur = 0.8) {
-    const n = this.nodes[id];
+  goHome(id: PieceId, dur = 0.8) {
+    const n = this.pieces[id];
     n.group.quaternion.copy(n.homeQuat);
     if (dur <= 0) n.group.position.copy(n.home);
     else this.world.tweens.arc(n.group, n.home.clone(), dur, 0.8);

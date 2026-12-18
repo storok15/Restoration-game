@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import type { Game, Ptr, Stage } from '../game';
 import { owns } from '../save';
-import { PartId, Screw, WHEEL_IDS } from '../truck';
+import { BUMPER_IDS, GLASS_IDS, GlassId, PieceId, Screw, WHEEL_IDS } from '../truck';
 import { dist } from '../util';
 
-const MOVABLE: PartId[] = ['body', ...WHEEL_IDS];
+const MOVABLE: PieceId[] = [...GLASS_IDS, ...BUMPER_IDS, 'body', ...WHEEL_IDS];
+const isGlass = (id: PieceId): id is GlassId => (GLASS_IDS as PieceId[]).includes(id);
 export const TRUCK_VIEW = { target: new THREE.Vector3(0.3, 1.6, 0.5), w: 6.4, h: 3.9 };
 
 export function frameTruck(g: Game, yaw = 0.45, pitch = 0.25) {
@@ -27,6 +28,25 @@ function pickScrew(g: Game, p: Ptr, ok: (s: Screw) => boolean): Screw | null {
     if (d < bestD) { bestD = d; best = s; }
   }
   return best;
+}
+
+/** True if the screw's head faces the camera. */
+function facing(g: Game, s: Screw) {
+  return g.truck.screwAxisWorld(s).dot(g.world.camera.position.clone().sub(holeWorld(g, s))) > 0;
+}
+
+/** Which of the given pieces is under the pointer. Glass wins over the body it sits in. */
+function pickPiece(g: Game, p: Ptr, ids: PieceId[], groupOf: (id: PieceId) => THREE.Object3D): PieceId | null {
+  const hits = g.world.pickAll(p.cx, p.cy, ids.map(groupOf));
+  const idOf = (o: THREE.Object3D | null) => {
+    for (; o; o = o.parent) { const id = ids.find((m) => groupOf(m) === o); if (id) return id; }
+    return null;
+  };
+  if (!hits.length) return null;
+  const first = idOf(hits[0].object);
+  const glass = hits.find((h) => { const id = idOf(h.object); return id && isGlass(id); });
+  if (glass && glass.distance - hits[0].distance < 0.15) return idOf(glass.object);
+  return first;
 }
 
 function wiggle(g: Game, obj: THREE.Object3D) {
@@ -75,15 +95,17 @@ export class DisassembleStage extends ScrewStage implements Stage {
     g.truck.setScrewsShiny(false);
   }
 
-  private screwsLeft(side?: 1 | -1) {
+  private screwsLeft(visibleOnly: boolean) {
     const t = this.g.truck;
-    return t.screws.some((s) => s.state === 'in' && (side === undefined || Math.sign(t.screwAxisWorld(s).z) === side));
+    return t.screws.some((s) => s.state === 'in' && !t.pieces[s.part].removed && (!visibleOnly || facing(this.g, s)));
   }
 
   instruction() {
+    const t = this.g.truck;
     if (this.next()) return 'All apart! Time to clean it up.';
-    if (this.screwsLeft(1)) return 'Press and hold a screw to unscrew it';
-    if (this.screwsLeft()) return this.turned ? 'Unscrew the screws on this side too' : 'Drag empty space to spin the truck around';
+    if (this.screwsLeft(true)) return 'Press and hold a screw to unscrew it';
+    if (GLASS_IDS.some((id) => !t.pieces[id].removed)) return 'Tap the windshield and windows to pop them out';
+    if (this.screwsLeft(false)) return this.turned ? 'Spin the truck to find the other screws' : 'Drag empty space to spin the truck around';
     return 'Tap a part to lift it off';
   }
 
@@ -91,21 +113,24 @@ export class DisassembleStage extends ScrewStage implements Stage {
     const t = this.g.truck;
     const s = pickScrew(this.g, p, (s) => s.state === 'in' && !t.nodes[s.part].removed);
     if (s) { this.holding = s; return true; }
-    const hit = this.g.world.pick(p.cx, p.cy, MOVABLE.filter((id) => !t.nodes[id].removed).map((id) => t.nodes[id].group));
-    if (!hit) return false;
-    let id: PartId | undefined;
-    for (let o: THREE.Object3D | null = hit.object; o && !id; o = o.parent) id = MOVABLE.find((m) => t.nodes[m].group === o);
+    const id = pickPiece(this.g, p, MOVABLE.filter((id) => !t.pieces[id].removed), (id) => t.pieces[id].group);
     if (!id) return false;
-    const node = t.nodes[id];
+    const node = t.pieces[id];
     if (t.screws.some((s) => s.part === id && s.state === 'in')) {
       wiggle(this.g, node.group);
       this.g.toast('Unscrew it first!');
       return true;
     }
+    if (id === 'body' && GLASS_IDS.some((g) => !t.pieces[g].removed)) {
+      wiggle(this.g, node.group);
+      this.g.toast('Pop the glass out first!');
+      return true;
+    }
     node.removed = true;
     this.g.sfx.pick();
-    const up = node.group.position.clone().add(new THREE.Vector3(0, 2.2, -0.5));
-    const side = id === 'body' ? -8 : 8;
+    if (isGlass(id)) this.g.sfx.clink();
+    const up = node.group.position.clone().add(isGlass(id) ? new THREE.Vector3(0, 1.4, 0) : new THREE.Vector3(0, 2.2, -0.5));
+    const side = id === 'body' || isGlass(id) ? -8 : 8;
     this.g.world.tweens.arc(node.group, up, 0.45, 0, () => {
       const away = up.clone().add(new THREE.Vector3(side, 2, -3));
       this.g.world.tweens.arc(node.group, away, 0.5, 0.5, () => { node.group.visible = false; });
@@ -125,12 +150,12 @@ export class DisassembleStage extends ScrewStage implements Stage {
     }
   }
 
-  next() { return MOVABLE.every((id) => this.g.truck.nodes[id].removed) ? 'Next ▶' : null; }
+  next() { return MOVABLE.every((id) => this.g.truck.pieces[id].removed) ? 'Next ▶' : null; }
 }
 
 export class RebuildStage extends ScrewStage implements Stage {
   step = 5;
-  private ghosts = new Map<PartId, THREE.Object3D>();
+  private ghosts = new Map<PieceId, THREE.Object3D>();
   private markers = new Map<Screw, THREE.Mesh>();
   private ghostMat = new THREE.MeshBasicMaterial({ color: '#7dd3fc', transparent: true, opacity: 0.25, depthWrite: false });
   private t = 0;
@@ -146,7 +171,7 @@ export class RebuildStage extends ScrewStage implements Stage {
     t.stands.visible = true;
     t.goHome('chassis', 0.9);
     for (const id of MOVABLE) {
-      const n = t.nodes[id];
+      const n = t.pieces[id];
       n.removed = true;
       n.group.visible = false;
       n.group.position.copy(n.home);
@@ -178,31 +203,28 @@ export class RebuildStage extends ScrewStage implements Stage {
     if (this.done) return 'Good as new!';
     if (this.ghosts.size) return 'Tap a glowing outline to put the part back';
     const t = this.g.truck;
-    if (t.screws.some((s) => s.state !== 'in' && t.screwAxisWorld(s).z > 0)) return 'Press and hold a green ring to screw it in';
+    if (t.screws.some((s) => s.state !== 'in' && !t.pieces[s.part].removed && facing(this.g, s))) return 'Press and hold a green ring to screw it in';
     return 'Spin the truck to finish the other side';
   }
 
   down(p: Ptr) {
     const t = this.g.truck;
-    const s = pickScrew(this.g, p, (s) => (s.state === 'dish' || s.state === 'ready') && !t.nodes[s.part].removed);
-    if (s) {
-      this.holding = s;
-      if (s.state === 'dish') t.fetchFromDish(s, () => {});
-      return true;
-    }
-    const hit = this.g.world.pick(p.cx, p.cy, [...this.ghosts.values()]);
-    if (!hit) return false;
-    for (const [id, gh] of this.ghosts) {
-      let o: THREE.Object3D | null = hit.object;
-      while (o && o !== gh) o = o.parent;
-      if (!o) continue;
+    const id = pickPiece(this.g, p, [...this.ghosts.keys()], (id) => this.ghosts.get(id)!);
+    if (id) {
+      const gh = this.ghosts.get(id)!;
       gh.removeFromParent();
       this.ghosts.delete(id);
-      const n = t.nodes[id];
+      const n = t.pieces[id];
       n.group.visible = true;
       n.group.position.copy(n.home).add(new THREE.Vector3(0, 3, 0));
       this.g.sfx.pick();
       this.g.world.tweens.arc(n.group, n.home.clone(), 0.6, 0, () => { n.removed = false; this.g.sfx.clunk(); });
+      return true;
+    }
+    const s = pickScrew(this.g, p, (s) => (s.state === 'dish' || s.state === 'ready') && !t.nodes[s.part].removed);
+    if (s) {
+      this.holding = s;
+      if (s.state === 'dish') t.fetchFromDish(s, () => {});
       return true;
     }
     return false;
@@ -212,6 +234,8 @@ export class RebuildStage extends ScrewStage implements Stage {
     this.t += dt;
     this.ghostMat.opacity = 0.2 + Math.sin(this.t * 4) * 0.1;
     const t = this.g.truck;
+    // Glass goes back in once the body is on.
+    for (const [id, gh] of this.ghosts) if (isGlass(id)) gh.visible = !t.pieces.body.removed;
     for (const [s, m] of this.markers) {
       m.visible = s.state !== 'in' && !t.nodes[s.part].removed;
       (m.material as THREE.MeshBasicMaterial).opacity = 0.6 + Math.sin(this.t * 6) * 0.4;

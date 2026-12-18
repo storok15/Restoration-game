@@ -19,7 +19,7 @@ The reveal shows a before photo next to the restored truck on a turntable, with 
 
 - TypeScript + [Three.js](https://threejs.org) (WebGL), built with [Vite](https://vite.dev).
 - The truck is modeled in Blender by a script, `blender/build_truck.py`, which exports `src/assets/truck.glb` (and a `.blend` you can open and tweak). To rebuild it: `blender -b -P blender/build_truck.py -- out` then copy `out/truck.glb` to `src/assets/`. Naming rules the game relies on are at the top of the script.
-- Scrubbable parts (body shell, chassis frame, rims) get a live texture from `src/surface3d.ts`: every texel knows its 3D position, so the scraper, sandblaster and airbrush work as 3D spheres with no UV seams, on both sides of each part. Rust and old paint patterns come from 3D noise.
+- Scrubbable parts (body shell, chassis frame, bumpers, rims) get a live texture from `src/surface3d.ts`: every texel knows its 3D position, so the scraper, sandblaster and airbrush work as 3D spheres with no UV seams, on both sides of each part. Rust and old paint patterns come from 3D noise.
 - Portrait HUD at a logical 720×1280, drawn on a 2D canvas over the 3D view.
 - Planned: wrap with [Capacitor](https://capacitorjs.com) to ship native Android and iOS builds.
 
@@ -38,6 +38,7 @@ npm run build    # type-check and build to dist/
 | `blender/build_truck.py` | Builds the truck model in Blender |
 | `src/surface3d.ts` | Rust / old paint / new paint layers on a mesh, 3D brushes, progress |
 | `src/truck.ts` | Loads the model; parts, wheels, tires, screws, screwdriver, dish |
-| `src/three/` | Renderer and camera (`world.ts`), models, particles, tweens |
+| `src/three/` | Renderer and camera (`world.ts`), models, blast cabinet and gloves (`chamber.ts`), particles, tweens |
 | `src/stages/` | One class per step of the level |
 | `src/game.ts` | Stage flow and HUD |
+| `src/save.ts`, `src/stages/title.ts` | Start screen, coins, daily reward, shop |

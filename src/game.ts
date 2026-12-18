@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Sfx } from './audio';
 import { DisassembleStage, RebuildStage } from './stages/apart';
 import { RevealStage } from './stages/bookends';
+import { BlastStage } from './stages/blast';
 import { ScrubStage } from './stages/scrub';
 import { TireStage } from './stages/tires';
 import { TitleStage } from './stages/title';
@@ -26,6 +27,8 @@ export interface Stage {
   /** Label for the Next button when the stage can be left, else null. */
   next?(): string | null;
   finish?(): void;
+  /** Called when Next is tapped; return true if the stage handled it and should stay. */
+  onNext?(): boolean;
   /** The stage draws the whole HUD itself (no header, bottom band or Next button). */
   fullHud?: boolean;
 }
@@ -66,7 +69,7 @@ export class Game {
       () => new DisassembleStage(this),
       () => new TireStage(this, 'off'),
       () => new ScrubStage(this, 'strip'),
-      () => new ScrubStage(this, 'blast'),
+      () => new BlastStage(this),
       () => new ScrubStage(this, 'paint'),
       () => new TireStage(this, 'on'),
       () => new RebuildStage(this),
@@ -87,6 +90,7 @@ export class Game {
     this.sfx.unlock();
     const label = this.stage.fullHud ? null : this.stage.next?.();
     if (label && inRect(p, NEXT_BTN)) {
+      if (this.stage.onNext?.()) return;
       this.stage.finish?.();
       this.goto(this.stageIndex + 1);
       return;

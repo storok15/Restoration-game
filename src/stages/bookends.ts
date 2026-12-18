@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Game, Stage } from '../game';
-import { PART_IDS, WHEEL_IDS } from '../truck';
+import { PIECE_IDS, WHEEL_IDS } from '../truck';
 import { coin } from '../icons';
 import { persist, save } from '../save';
 import { star, text, W } from '../ui';
@@ -22,7 +22,7 @@ export class RevealStage implements Stage {
     save.coins += this.coins;
     persist();
     const t = g.truck;
-    for (const id of PART_IDS) { t.nodes[id].group.visible = true; t.goHome(id, 0); }
+    for (const id of PIECE_IDS) { t.pieces[id].group.visible = true; t.goHome(id, 0); }
     for (const id of WHEEL_IDS) t.wheels[id].tire.visible = true;
     t.stands.visible = true;
     frameTruck(g, 0.5, 0.22);

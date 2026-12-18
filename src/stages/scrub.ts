@@ -6,12 +6,14 @@ import { Node, OLD_PAINT, PartId, WHEEL_IDS } from '../truck';
 import { progressBar, text, W } from '../ui';
 import { dist, Vec } from '../util';
 
-interface Place { id: PartId; x: number; y: number }
+interface Place { id: PartId; x: number; y: number; rot?: number }
 
 const Z = 1;
 const ALL: Place[] = [
   { id: 'body', x: 0, y: 4.3 },
   { id: 'chassis', x: 0, y: 2.72 },
+  { id: 'bumperF', x: -1.15, y: 1.82, rot: -Math.PI / 2 },
+  { id: 'bumperR', x: 1.15, y: 1.82, rot: Math.PI / 2 },
   ...WHEEL_IDS.map((id, i) => ({ id, x: -1.8 + i * 1.2, y: 1.0 })),
 ];
 
@@ -65,12 +67,12 @@ export class ScrubStage implements Stage {
     if (this.colors.length > 8) this.swatchR = 24;
     this.step = { strip: 2, blast: 3, paint: 4 }[job];
     const t = g.truck;
-    for (const n of Object.values(t.nodes)) n.group.visible = false;
+    for (const n of Object.values(t.pieces)) n.group.visible = false;
     t.stands.visible = false;
     this.cfg.layout.forEach((pl, i) => {
       const n = t.nodes[pl.id];
       n.group.visible = true;
-      n.group.rotation.set(0, 0, 0);
+      n.group.rotation.set(0, pl.rot ?? 0, 0);
       if (job === 'strip') n.group.position.set(-6, 6, Z);
       t.placeCenter(pl.id, new THREE.Vector3(pl.x, pl.y, Z), 0.7 + i * 0.06, 0.3);
     });

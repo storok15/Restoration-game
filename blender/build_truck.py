@@ -7,7 +7,8 @@ Units match the game: 1 unit ~ 10 cm of toy, wheels have radius 1, the truck is 
 Blender is Z-up; glTF export converts to Y-up, so Blender -Y (the near side) becomes +Z in game.
 
 Naming contract with the game (src/truck.ts):
-  Body/Chassis/Wheel_XX are empties holding the parts.
+  Body/Chassis/Wheel_XX/Bumper_F/Bumper_R/Windshield/Rear_Window/Window_N/Window_F are
+  empties (all at the origin) holding the parts.
   Meshes named *_shell, *_frame, rim_XX are "scrubbable": they get rust/paint layers in game.
   Everything else keeps its own material (trim, glass, lights, rubber).
   Screw is a template screw, head facing glTF +Z.
@@ -261,13 +262,24 @@ def quad(name, pts, material, parent):
     bm.faces.new([bm.verts.new(p) for p in pts])
     return mesh_obj(name, bm, material, parent)
 
-glass = []
-for sgn in (-1, 1):
+def pane(name, pts, parent):
+    """Removable glass: a pane with some thickness and a black rubber seal around it."""
+    g = quad(name + '_pane', pts, M['glass'], parent)
+    sol = g.modifiers.new('solid', 'SOLIDIFY')
+    sol.thickness = 0.03
+    sol.offset = 0
+    apply_mods(g)
+    seal = tube(name + '_seal', [*pts, pts[0], pts[1]], 0.024, M['black'], parent)
+    return join(name, [g, seal])
+
+GLASS = {}
+for sgn, gid in ((-1, 'N'), (1, 'F')):
+    e = empty('Window_' + gid)
     pts = [(-0.30, 2.6), (0.66, 2.6), (0.52, 3.0), (-0.22, 3.0)]
     ps = [(x, sgn * (HALF_W * taper(z) - 0.035), z) for x, z in pts]
     if sgn > 0:
         ps.reverse()
-    glass.append(quad('g', ps, M['glass'], BODY))
+    GLASS[gid] = pane('glass_' + gid, ps, e)
 def slope_glass(a, b, inset, out):
     (x0, z0), (x1, z1) = a, b
     dx, dz = x1 - x0, z1 - z0
@@ -279,10 +291,9 @@ def slope_glass(a, b, inset, out):
         ps.append((x, s * HALF_W * taper(z) * 0.82, z))
     return ps
 ws = slope_glass((0.66, 3.06), (0.94, 2.52), 0.08, -1)
-glass.append(quad('g', ws, M['glass'], BODY))
+GLASS['WS'] = pane('glass_WS', ws, empty('Windshield'))
 rw = slope_glass((-0.56, 2.78), (-0.40, 3.06), 0.14, -1)
-glass.append(quad('g', list(reversed(rw)), M['glass'], BODY))
-join('body_glass', glass)
+GLASS['RW'] = pane('glass_RW', list(reversed(rw)), empty('Rear_Window'))
 
 trim = []
 # Fender flares: half-torus around each arch, both sides.
@@ -340,11 +351,13 @@ for sgn in (-1, 1):
     frame.append(box('rail', (4.2, 0.16, 0.24), (0, sgn * 0.62, 1.52), bev=0.025))
 for x in (-1.75, 0, 1.75):
     frame.append(box('cross', (0.14, 1.2, 0.14), (x, 0, 1.52), bev=0.02))
-# Tube bumpers.
-for x in (-2.25, 2.25):
-    frame.append(box('bumper', (0.16, 2.1, 0.26), (x, 0, 1.62), bev=0.06, segs=4))
+# Bumpers are their own removable parts, each held on by two screws through the face.
+for x, bid in ((2.25, 'F'), (-2.25, 'R')):
+    be = empty('Bumper_' + bid)
+    parts = [box('bumper', (0.16, 2.1, 0.26), (x, 0, 1.62), bev=0.06, segs=4)]
     for sgn in (-1, 1):
-        frame.append(box('bumper_arm', (0.4, 0.1, 0.1), (x * 0.95, sgn * 0.62, 1.58), bev=0.02))
+        parts.append(box('bumper_arm', (0.4, 0.1, 0.1), (x * 0.95, sgn * 0.62, 1.58), bev=0.02))
+    join('bumper' + bid + '_frame', parts).parent = be
 for x in (-1.2, 1.2):
     frame.append(cyl('axle', 0.11, 2.36, (x, 0, 1.0), 'Y', segs=24, bev=0.01))
     frame.append(sphere('diff', 0.26, (x, 0.12, 1.0), M['scrub'], scale=(1, 0.8, 1)))

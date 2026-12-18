@@ -117,6 +117,17 @@ export class World {
     return hits.find((h) => isVisible(h.object)) ?? null;
   }
 
+  /** All visible hits, nearest first. */
+  pickAll(cx: number, cy: number, objects: THREE.Object3D[]): THREE.Intersection[] {
+    this.ray.setFromCamera(this.ndc(cx, cy), this.camera);
+    return this.ray.intersectObjects(objects.filter((o) => o.visible), true).filter((h) => isVisible(h.object));
+  }
+
+  /** Jump the camera straight to its goal (no glide). */
+  snap() {
+    this.view = { target: this.goal.target.clone(), dist: this.goal.dist, yaw: this.goal.yaw, pitch: this.goal.pitch };
+  }
+
   /** World point to client (CSS px) coordinates. */
   toClient(v: THREE.Vector3) {
     const r = this.canvas.getBoundingClientRect();

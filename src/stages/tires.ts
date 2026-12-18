@@ -18,8 +18,7 @@ export class TireStage implements Stage {
     this.step = mode === 'off' ? 1 : 5;
     const t = g.truck;
     g.world.frame(4.8, 4.7, new THREE.Vector3(0, 2.3, Z), { yaw: 0, pitch: 0.12 });
-    t.nodes.body.group.visible = false;
-    t.nodes.chassis.group.visible = false;
+    for (const pc of Object.values(t.pieces)) pc.group.visible = false;
     t.stands.visible = false;
     WHEEL_IDS.forEach((id, i) => {
       const n = t.nodes[id];
