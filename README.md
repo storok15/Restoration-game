@@ -4,20 +4,22 @@ A mobile game about restoring old, rusty things to like-new condition. Targets *
 
 ## Level 1: Rusty Monster Truck
 
-A toy monster truck found in a barn. The player:
+A toy monster truck found in a barn, shown in 3D on a garage workbench. The player:
 
-1. **Takes it apart:** press and hold each bolt to unscrew it, then drag the body and wheels into the parts tray.
-2. **Strips the paint:** rub the body with a scraper until the old paint is gone.
-3. **Sandblasts:** blast the body, chassis and wheel hubs down to bare metal.
-4. **Paints:** pick a color and spray every part.
-5. **Rebuilds:** drag the parts back on and tighten the new bolts.
+1. **Takes it apart:** press and hold each screw to turn it out with a screwdriver. Each screw drops into a dish beside the truck. Spin the truck to reach the screws on the far side, then tap each part to lift it off.
+2. **Removes the tires:** press and hold a tire to pry it off its rim with a tire lever.
+3. **Strips the paint:** rub the body with a scraper until the old paint is gone.
+4. **Sandblasts:** blast the body, chassis and rims down to bare metal.
+5. **Paints:** pick a color and spray every part with an airbrush.
+6. **Rebuilds:** push the clean tires back on, tap each glowing outline to put the part back, then screw the screws back in from the dish.
 
-The reveal screen shows a before/after photo and 1 to 3 stars based on how thoroughly each step was done (each step can be skipped at 85%).
+The reveal shows a before photo next to the restored truck on a turntable, with 1 to 3 stars based on how thorough each cleaning step was (each can be skipped at 85%). Drag on empty space at any time to turn the view.
 
 ## Tech
 
-- TypeScript + HTML5 Canvas 2D, built with [Vite](https://vite.dev). No game engine and no image assets: all art and sound are generated in code.
-- Portrait layout at a logical 720×1280, scaled to fit any phone screen.
+- TypeScript + [Three.js](https://threejs.org) (WebGL), built with [Vite](https://vite.dev). All models, textures and sounds are generated in code; there are no asset files.
+- Each truck part is a 2D side profile extruded into 3D. The same profile defines a layered canvas texture (bare metal, rust, old paint, new paint) that the scraper, sandblaster and airbrush erase or paint in real time.
+- Portrait HUD at a logical 720×1280, drawn on a 2D canvas over the 3D view.
 - Planned: wrap with [Capacitor](https://capacitorjs.com) to ship native Android and iOS builds.
 
 ## Run it
@@ -32,9 +34,10 @@ npm run build    # type-check and build to dist/
 
 | File | What it does |
 | --- | --- |
-| `src/parts.ts` | Shapes and line art for each truck part |
-| `src/surface.ts` | Layered surface (metal, rust, old paint, new paint) that brushes erase or paint, plus coverage measurement |
+| `src/parts.ts` | 2D profiles and texture details for each part |
+| `src/surface.ts` | Layered surface that tools erase or paint, plus coverage measurement |
 | `src/textures.ts` | Procedural rust, old paint and metal textures |
-| `src/rig.ts` | The assembled truck: part positions, dragging, bolts, parts tray |
-| `src/stages/` | One class per level step |
-| `src/game.ts` | Stage flow, header, shared scenery |
+| `src/truck.ts` | The 3D truck: part meshes, wheels, tires, screws, screwdriver, dish |
+| `src/three/` | Renderer and camera (`world.ts`), models, particles, tweens |
+| `src/stages/` | One class per step of the level |
+| `src/game.ts` | Stage flow and HUD |

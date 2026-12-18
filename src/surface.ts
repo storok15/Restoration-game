@@ -29,7 +29,6 @@ export class PartSurface {
   private smallMask: Uint8Array;
   readonly sampleCount: number;
   private dirty = true;
-  cleanTires = false;
 
   constructor(def: PartDef, seed: number) {
     this.def = def;
@@ -112,9 +111,9 @@ export class PartSurface {
     return l === 'old' ? this.old : l === 'rust' ? this.rust : this.paint;
   }
 
-  /** Rebuilds the composed image if anything changed. */
-  compose() {
-    if (!this.dirty) return;
+  /** Rebuilds the composed image if anything changed. Returns true if it did. */
+  compose(): boolean {
+    if (!this.dirty) return false;
     this.dirty = false;
     const c = this.composed.ctx;
     c.clearRect(0, 0, this.pw, this.ph);
@@ -135,13 +134,13 @@ export class PartSurface {
     t.fillRect(0, 0, this.pw, this.ph);
     t.globalCompositeOperation = 'source-over';
     c.drawImage(this.tmp.c, 0, 0);
-    c.globalCompositeOperation = 'destination-in';
-    c.drawImage(this.mask.c, 0, 0);
-    c.globalCompositeOperation = 'source-over';
+    // Layers are not clipped to the mask: the 3D side faces sample the outline's edge pixels,
+    // so letting colors bleed past the outline keeps those faces matching the surface.
     c.save();
     c.scale(RES, RES);
-    this.def.overlay(c, { cleanTires: this.cleanTires });
+    this.def.overlay(c);
     c.restore();
+    return true;
   }
 
   private alphas(l: Layer): Uint8ClampedArray | null {

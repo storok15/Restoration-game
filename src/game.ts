@@ -1,113 +1,141 @@
+import * as THREE from 'three';
 import { Sfx } from './audio';
-import { Fx } from './fx';
-import { PART_IDS, PartId, PARTS } from './parts';
-import { Rig, TRAY } from './rig';
-import { DisassembleStage, ReassembleStage } from './stages/assembly';
+import { DisassembleStage, RebuildStage } from './stages/apart';
 import { IntroStage, RevealStage } from './stages/bookends';
 import { ScrubStage } from './stages/scrub';
-import { PartSurface } from './surface';
-import { H, text, W } from './ui';
-import { Vec } from './util';
+import { TireStage } from './stages/tires';
+import { World } from './three/world';
+import { Truck } from './truck';
+import { button, inRect, Rect, text, W } from './ui';
+
+/** A pointer position in HUD logical units (x, y) and client pixels (cx, cy). */
+export interface Ptr { x: number; y: number; cx: number; cy: number }
 
 export interface Stage {
   /** Index into STEPS for the progress dots, or -1 to hide them. */
   step: number;
   instruction(): string;
   update(dt: number): void;
-  draw(ctx: CanvasRenderingContext2D): void;
-  down(p: Vec): void;
-  move(p: Vec): void;
-  up(p: Vec): void;
-  /** Optional extra HUD drawn on top of the header. */
-  drawHud?(ctx: CanvasRenderingContext2D): void;
+  /** Returns true if the press was used; otherwise dragging orbits the camera. */
+  down(p: Ptr): boolean;
+  move(p: Ptr): void;
+  up(p: Ptr): void;
+  hud?(ctx: CanvasRenderingContext2D): void;
+  /** Label for the Next button when the stage can be left, else null. */
+  next?(): string | null;
+  finish?(): void;
 }
 
-export const STEPS = ['Take apart', 'Strip', 'Sandblast', 'Paint', 'Rebuild'];
-
+export const STEPS = ['Take apart', 'Tires', 'Strip', 'Sandblast', 'Paint', 'Rebuild'];
 export type Job = 'strip' | 'blast' | 'paint';
 
+export const HUD_TOP = 232;
+export const HUD_BOTTOM = 1000;
+export const NEXT_BTN: Rect = { x: 190, y: 1118, w: 340, h: 96 };
+
 export class Game {
-  surfaces!: Record<PartId, PartSurface>;
-  rig!: Rig;
-  before!: HTMLCanvasElement;
+  readonly truck: Truck;
+  readonly sfx = new Sfx();
   stage!: Stage;
   stageIndex = 0;
   scores: Record<Job, number> = { strip: 0, blast: 0, paint: 0 };
-  fx = new Fx();
-  sfx = new Sfx();
+  before: HTMLCanvasElement | null = null;
   time = 0;
   private toastText = '';
   private toastT = 0;
+  private orbiting: Ptr | null = null;
 
-  constructor() {
-    this.reset();
-  }
-
-  reset() {
-    const seed = Math.floor(Math.random() * 1e9);
-    const s = {} as Record<PartId, PartSurface>;
-    PART_IDS.forEach((id, i) => { s[id] = new PartSurface(PARTS[id], seed + i * 7919); });
-    this.surfaces = s;
-    this.rig = new Rig(s);
-    this.before = this.rig.snapshot();
-    this.scores = { strip: 0, blast: 0, paint: 0 };
-    this.fx.clear();
+  constructor(readonly world: World, readonly toLogical: (cx: number, cy: number) => { x: number; y: number }) {
+    this.truck = new Truck(world, Math.floor(Math.random() * 1e9));
     this.goto(0);
   }
 
   goto(i: number) {
     this.stageIndex = i;
     this.sfx.hiss(null);
-    this.fx.clear();
     const makers: (() => Stage)[] = [
       () => new IntroStage(this),
       () => new DisassembleStage(this),
+      () => new TireStage(this, 'off'),
       () => new ScrubStage(this, 'strip'),
       () => new ScrubStage(this, 'blast'),
       () => new ScrubStage(this, 'paint'),
-      () => new ReassembleStage(this),
+      () => new TireStage(this, 'on'),
+      () => new RebuildStage(this),
       () => new RevealStage(this),
     ];
-    this.stage = makers[i]();
+    if (i < makers.length) this.stage = makers[i]();
   }
 
-  next() { this.goto(this.stageIndex + 1); }
-
   toast(s: string) { this.toastText = s; this.toastT = 1.8; }
+
+  /** Logical HUD position of a world point. */
+  screenOf(v: THREE.Vector3) {
+    const c = this.world.toClient(v);
+    return this.toLogical(c.x, c.y);
+  }
+
+  down(p: Ptr) {
+    this.sfx.unlock();
+    const label = this.stage.next?.();
+    if (label && inRect(p, NEXT_BTN)) {
+      this.stage.finish?.();
+      this.goto(this.stageIndex + 1);
+      return;
+    }
+    if (!this.stage.down(p)) this.orbiting = p;
+  }
+
+  move(p: Ptr) {
+    if (this.orbiting) {
+      this.world.orbit(p.x - this.orbiting.x, p.y - this.orbiting.y);
+      this.orbiting = p;
+    } else this.stage.move(p);
+  }
+
+  up(p: Ptr) {
+    if (this.orbiting) { this.orbiting = null; return; }
+    this.stage.up(p);
+  }
 
   update(dt: number) {
     this.time += dt;
     this.toastT = Math.max(0, this.toastT - dt);
     this.stage.update(dt);
-    this.fx.update(dt);
+    this.world.update(dt);
+    this.truck.refresh();
   }
 
-  down(p: Vec) { this.sfx.unlock(); this.stage.down(p); }
-  move(p: Vec) { this.stage.move(p); }
-  up(p: Vec) { this.stage.up(p); }
-
-  draw(ctx: CanvasRenderingContext2D) {
-    this.stage.draw(ctx);
-    this.fx.draw(ctx);
-    this.drawHeader(ctx);
-    this.stage.drawHud?.(ctx);
-    if (this.toastT > 0) {
-      const a = Math.min(1, this.toastT * 3);
-      ctx.globalAlpha = a;
-      ctx.fillStyle = 'rgba(15,23,42,0.85)';
-      ctx.beginPath(); ctx.roundRect(110, 256, 500, 70, 35); ctx.fill();
-      text(ctx, this.toastText, W / 2, 292, 28);
-      ctx.globalAlpha = 1;
+  /** Grab the rusty truck from the rendered frame for the before/after photo. */
+  captureBefore(gl: HTMLCanvasElement) {
+    const pts: THREE.Vector3[] = [];
+    for (const x of [-2.4, 2.4]) for (const y of [0, 3.4]) for (const z of [-1.6, 1.6]) pts.push(new THREE.Vector3(x, y, z));
+    const r = gl.getBoundingClientRect();
+    const sx = gl.width / r.width, sy = gl.height / r.height;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const p of pts) {
+      const c = this.world.toClient(p);
+      x0 = Math.min(x0, (c.x - r.left) * sx); x1 = Math.max(x1, (c.x - r.left) * sx);
+      y0 = Math.min(y0, (c.y - r.top) * sy); y1 = Math.max(y1, (c.y - r.top) * sy);
     }
+    const pad = (x1 - x0) * 0.06;
+    x0 -= pad; x1 += pad; y0 -= pad; y1 += pad;
+    // Keep a 4:3 photo.
+    const w = x1 - x0, h = y1 - y0, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    const pw = Math.max(w, h * 4 / 3), ph = pw * 3 / 4;
+    const c = document.createElement('canvas');
+    c.width = 480; c.height = 360;
+    c.getContext('2d')!.drawImage(gl, cx - pw / 2, cy - ph / 2, pw, ph, 0, 0, 480, 360);
+    this.before = c;
   }
 
-  private drawHeader(ctx: CanvasRenderingContext2D) {
-    ctx.fillStyle = 'rgba(10,14,20,0.75)';
-    ctx.fillRect(-2000, -2000, W + 4000, 2232);
+  hud(ctx: CanvasRenderingContext2D) {
+    ctx.fillStyle = 'rgba(10,14,20,0.82)';
+    ctx.fillRect(-2000, -2000, W + 4000, 2000 + HUD_TOP);
     text(ctx, 'LEVEL 1 · RUSTY MONSTER TRUCK', W / 2, 46, 26, '#fbbf24');
     const step = this.stage.step;
     if (step >= 0) {
-      const gap = 130, x0 = W / 2 - gap * 2;
+      const gap = 112, x0 = W / 2 - gap * 2.5;
       for (let i = 0; i < STEPS.length; i++) {
         const x = x0 + i * gap;
         if (i < STEPS.length - 1) {
@@ -117,47 +145,30 @@ export class Game {
         ctx.fillStyle = i < step ? '#22c55e' : i === step ? '#fbbf24' : '#334155';
         ctx.beginPath(); ctx.arc(x, 98, i === step ? 16 : 12, 0, Math.PI * 2); ctx.fill();
         if (i < step) text(ctx, '✓', x, 99, 16, '#06210f');
-        text(ctx, STEPS[i], x, 132, 19, i === step ? '#fff' : 'rgba(255,255,255,0.55)', 'center', i === step ? '700' : '500');
+        text(ctx, STEPS[i], x, 132, 18, i === step ? '#fff' : 'rgba(255,255,255,0.55)', 'center', i === step ? '700' : '500');
       }
     }
-    text(ctx, this.stage.instruction(), W / 2, 172, 26, '#e2e8f0', 'center', '600');
-  }
+    text(ctx, this.stage.instruction(), W / 2, 172, 25, '#e2e8f0', 'center', '600');
 
-  // ---- Shared scenery ----
-
-  drawGarage(ctx: CanvasRenderingContext2D) {
-    const g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, '#323d4b');
-    g.addColorStop(1, '#1c232c');
+    // Bottom band.
+    const g = ctx.createLinearGradient(0, HUD_BOTTOM - 40, 0, HUD_BOTTOM + 60);
+    g.addColorStop(0, 'rgba(10,14,20,0)');
+    g.addColorStop(1, 'rgba(10,14,20,0.82)');
     ctx.fillStyle = g;
-    ctx.fillRect(-2000, -2000, W + 4000, H + 4000);
-    // Pegboard.
-    ctx.fillStyle = 'rgba(0,0,0,0.25)';
-    for (let y = 250; y < 760; y += 34) for (let x = 20; x < W; x += 34) ctx.fillRect(x, y, 4, 4);
-  }
+    ctx.fillRect(-2000, HUD_BOTTOM - 40, W + 4000, 100);
+    ctx.fillStyle = 'rgba(10,14,20,0.82)';
+    ctx.fillRect(-2000, HUD_BOTTOM + 60, W + 4000, 4000);
 
-  drawBench(ctx: CanvasRenderingContext2D, withTray: boolean) {
-    ctx.fillStyle = '#8b5a2b';
-    ctx.fillRect(-2000, 790, W + 4000, 26);
-    ctx.fillStyle = '#6b4220';
-    ctx.fillRect(-2000, 816, W + 4000, 70);
-    ctx.fillStyle = 'rgba(0,0,0,0.2)';
-    for (let x = 0; x < W; x += 120) ctx.fillRect(x, 816, 3, 70);
-    if (withTray) {
-      ctx.fillStyle = '#374151';
-      ctx.beginPath(); ctx.roundRect(TRAY.x, TRAY.y, TRAY.w, TRAY.h, 18); ctx.fill();
-      ctx.fillStyle = '#1f2937';
-      ctx.beginPath(); ctx.roundRect(TRAY.x + 10, TRAY.y + 10, TRAY.w - 20, TRAY.h - 20, 12); ctx.fill();
-      text(ctx, 'PARTS TRAY', TRAY.x + 24, TRAY.y + 30, 16, 'rgba(255,255,255,0.35)', 'left');
+    this.stage.hud?.(ctx);
+    const label = this.stage.next?.();
+    if (label) button(ctx, NEXT_BTN, label, '#f59e0b', this.time);
+
+    if (this.toastT > 0) {
+      ctx.globalAlpha = Math.min(1, this.toastT * 3);
+      ctx.fillStyle = 'rgba(15,23,42,0.88)';
+      ctx.beginPath(); ctx.roundRect(110, 256, 500, 70, 35); ctx.fill();
+      text(ctx, this.toastText, W / 2, 292, 28);
+      ctx.globalAlpha = 1;
     }
-  }
-
-  drawWorkmat(ctx: CanvasRenderingContext2D) {
-    ctx.fillStyle = '#26332d';
-    ctx.beginPath(); ctx.roundRect(16, 244, W - 32, 832, 24); ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.06)';
-    ctx.lineWidth = 2;
-    for (let x = 56; x < W - 16; x += 40) { ctx.beginPath(); ctx.moveTo(x, 240); ctx.lineTo(x, 1072); ctx.stroke(); }
-    for (let y = 276; y < 1076; y += 40) { ctx.beginPath(); ctx.moveTo(20, y); ctx.lineTo(W - 20, y); ctx.stroke(); }
   }
 }
