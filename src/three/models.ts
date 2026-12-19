@@ -1,6 +1,7 @@
 // Procedural 3D models: truck parts (extruded from their 2D profiles), tires, screws, tools and props.
 import * as THREE from 'three';
-import { benchCabinet, benchVise, paintShelf, pegboardTools } from './garage';
+import { benchCabinet, benchVise, paintShelf } from './garage';
+import { pegboardTools } from './pegboard';
 
 // ---------- Screws ----------
 
@@ -208,11 +209,16 @@ export function bench(): THREE.Group {
   onTop.add(cab);
   g.add(onTop);
   const peg = canvasTex(128, 128, (c) => {
-    c.fillStyle = '#7b6a55';
+    // Black pegboard: matte board with dark holes and a faint lit rim.
+    c.fillStyle = '#2a2c30';
     c.fillRect(0, 0, 128, 128);
-    c.fillStyle = '#3d342a';
-    for (let y = 16; y < 128; y += 32) for (let x = 16; x < 128; x += 32) { c.beginPath(); c.arc(x, y, 4, 0, Math.PI * 2); c.fill(); }
-  }, [24, 18]);
+    for (let y = 16; y < 128; y += 32) for (let x = 16; x < 128; x += 32) {
+      c.fillStyle = '#4a4d53';
+      c.beginPath(); c.arc(x, y + 1, 4.2, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#050506';
+      c.beginPath(); c.arc(x, y, 3.4, 0, Math.PI * 2); c.fill();
+    }
+  }, [48, 36]);
   // Tall enough to stay behind the part when the camera looks up from below the bench.
   const wall = new THREE.Mesh(new THREE.PlaneGeometry(40, 30), new THREE.MeshStandardMaterial({ map: peg, roughness: 0.9 }));
   wall.position.set(0, -1, -4);
