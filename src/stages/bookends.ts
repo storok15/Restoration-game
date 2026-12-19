@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Game, Stage } from '../game';
 import { PIECE_IDS, WHEEL_IDS } from '../truck';
 import { coin } from '../icons';
-import { persist, save } from '../save';
+import { persist, save, saveRestoredTruck } from '../save';
 import { star, text, W } from '../ui';
 import { frameTruck } from './apart';
 
@@ -13,6 +13,7 @@ export class RevealStage implements Stage {
   readonly stars: number;
   readonly coins: number;
   private coinSound = false;
+  private saved = false;
 
   constructor(private g: Game) {
     const s = g.scores;
@@ -20,7 +21,9 @@ export class RevealStage implements Stage {
     this.stars = this.quality >= 0.97 ? 3 : this.quality >= 0.9 ? 2 : 1;
     this.coins = 50 + this.stars * 50;
     save.coins += this.coins;
+    save.level1Stars = Math.max(save.level1Stars, this.stars);
     persist();
+    g.truckRestored = true;
     const t = g.truck;
     for (const id of PIECE_IDS) { t.pieces[id].group.visible = true; t.goHome(id, 0); }
     for (const id of WHEEL_IDS) t.wheels[id].tire.visible = true;
@@ -40,6 +43,8 @@ export class RevealStage implements Stage {
 
   update(dt: number) {
     this.t += dt;
+    // Keep the paint job so the start screen can show this truck (after the first frames, to avoid a hitch).
+    if (!this.saved && this.t > 0.5) { this.saved = true; saveRestoredTruck(this.g.truck.exportRestored()); }
     if (!this.coinSound && this.t > 1.6) { this.coinSound = true; this.g.sfx.coin(); }
     this.g.truck.root.rotation.y += dt * 0.4;
     this.g.truck.stands.rotation.y = this.g.truck.root.rotation.y;
@@ -86,5 +91,12 @@ export class RevealStage implements Stage {
 
   hint() { return { text: 'Tap Back to start to restore it again' }; }
   next() { return 'Back to start'; }
-  finish() { location.reload(); }
+  /** Back to the start screen, which now shows this restored truck. */
+  onNext() {
+    const t = this.g.truck;
+    t.root.rotation.y = 0;
+    t.stands.rotation.y = 0;
+    this.g.goto(0);
+    return true;
+  }
 }

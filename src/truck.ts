@@ -7,6 +7,9 @@ import { Surface3D } from './surface3d';
 import { dish, jackStand, screwdriver, screwMats } from './three/models';
 import { World } from './three/world';
 
+/** Saved surface layers of a restored truck, by part id. */
+export type RestoredTruck = Record<string, [string, string]>;
+
 export type WheelId = 'wFN' | 'wFF' | 'wRN' | 'wRF';
 export type BumperId = 'bumperF' | 'bumperR';
 export type GlassId = 'gWS' | 'gRW' | 'gN' | 'gF';
@@ -131,6 +134,7 @@ export class Truck {
   readonly stands = new THREE.Group();
   private trim: { mat: THREE.MeshStandardMaterial; color: THREE.Color; rough: number }[] = [];
   private screwTemplate!: THREE.Object3D;
+  private dish!: THREE.Object3D;
 
   static async load(world: World, seed: number): Promise<Truck> {
     const gltf = await new GLTFLoader().parseAsync(decodeDataUrl(truckGlb), '');
@@ -173,6 +177,7 @@ export class Truck {
     const d = dish();
     d.position.copy(DISH_POS);
     world.scene.add(d);
+    this.dish = d;
     for (const x of [-0.6, 0.6]) for (const z of [-0.62, 0.62]) {
       const s = jackStand();
       s.position.set(x, 0, z);
@@ -311,6 +316,30 @@ export class Truck {
         if (o instanceof THREE.Mesh && !o.userData.recess) o.material = on ? screwMats.shiny : screwMats.rusty;
       });
     }
+  }
+
+  /** The restored truck's surfaces, for showing it again on the start screen. */
+  exportRestored(): RestoredTruck {
+    const out: RestoredTruck = {};
+    for (const [id, n] of Object.entries(this.nodes)) out[id] = n.surf.exportLayers();
+    return out;
+  }
+
+  /** Show a truck the player restored earlier: their paint job, clean trim and shiny screws. */
+  async importRestored(d: RestoredTruck) {
+    await Promise.all(Object.entries(this.nodes).map(([id, n]) => (d[id] ? n.surf.importLayers(d[id]) : undefined)));
+    this.setTrimClean(true);
+    this.setScrewsShiny(true);
+  }
+
+  /** Take this truck out of the scene (before building a fresh rusty one). */
+  dispose() {
+    const objs: THREE.Object3D[] = [this.root, this.dish, this.stands, this.driver, ...this.screws.map((s) => s.mesh)];
+    for (const o of objs) {
+      o.removeFromParent();
+      o.traverse((m) => { if (m instanceof THREE.Mesh) m.geometry.dispose(); });
+    }
+    for (const n of Object.values(this.nodes)) { n.surf.dispose(); n.mat.dispose(); }
   }
 
   /** Grimy vs clean trim, glass and tires. */

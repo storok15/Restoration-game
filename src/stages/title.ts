@@ -1,7 +1,7 @@
 import type { Game, Ptr, Stage } from '../game';
 import * as icons from '../icons';
 import { buy, claimDaily, DAILY_REWARDS, dailyStatus, owns, persist, save, SHOP, ShopItem } from '../save';
-import { button, inRect, Rect, text, W } from '../ui';
+import { button, inRect, Rect, star, text, W } from '../ui';
 import { dist, Vec } from '../util';
 import { frameTruck } from './apart';
 
@@ -60,6 +60,8 @@ export class TitleStage implements Stage {
     if (this.modal === 'shop') return this.downShop(p), true;
     if (inRect(p, START_BTN)) {
       this.g.sfx.clunk();
+      // The restored truck stays on show; a new rusty one comes out of the barn.
+      if (this.g.truckRestored && this.g.onRestart) { this.g.onRestart(); return true; }
       this.g.goto(1);
       this.g.toast('Found in a barn: a rusty toy truck!');
       return true;
@@ -135,7 +137,12 @@ export class TitleStage implements Stage {
     this.logo(ctx);
     this.topBar(ctx);
 
-    text(ctx, 'LEVEL 1 · RUSTY MONSTER TRUCK', W / 2, 1022, 22, '#fbbf24', 'center', '700');
+    if (this.g.truckRestored && save.level1Stars > 0) {
+      text(ctx, 'LEVEL 1 · RESTORED', W / 2 - 50, 1022, 22, '#fbbf24', 'center', '700');
+      for (let i = 0; i < 3; i++) star(ctx, W / 2 + 92 + i * 30, 1021, 12, i < save.level1Stars);
+    } else {
+      text(ctx, 'LEVEL 1 · RUSTY MONSTER TRUCK', W / 2, 1022, 22, '#fbbf24', 'center', '700');
+    }
     button(ctx, START_BTN, '▶  START', '#22c55e', this.modal ? 0 : this.t);
 
     const st = dailyStatus();

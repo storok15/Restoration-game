@@ -8,10 +8,12 @@ export interface SaveData {
   /** Streak day of the last claim, 0..6. */
   streak: number;
   muted: boolean;
+  /** Best star rating on level 1; 0 until it has been finished. */
+  level1Stars: number;
 }
 
 const KEY = 'restoration-save-v1';
-const DEFAULTS: SaveData = { coins: 100, owned: [], lastClaim: null, streak: -1, muted: false };
+const DEFAULTS: SaveData = { coins: 100, owned: [], lastClaim: null, streak: -1, muted: false, level1Stars: 0 };
 
 export function localDate(d = new Date()): string {
   const p = (n: number) => String(n).padStart(2, '0');
@@ -33,6 +35,22 @@ export function persist() {
 }
 
 export const owns = (id: string) => save.owned.includes(id);
+
+// ---------- Restored truck ----------
+// Kept under its own key: the paint job is a few hundred KB of PNG data.
+
+const TRUCK_KEY = 'restoration-truck-l1';
+
+export function saveRestoredTruck(d: object): boolean {
+  try { localStorage.setItem(TRUCK_KEY, JSON.stringify(d)); return true; } catch { return false; }
+}
+
+export function loadRestoredTruck<T>(): T | null {
+  try {
+    const raw = localStorage.getItem(TRUCK_KEY);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch { return null; }
+}
 
 // ---------- Daily reward ----------
 

@@ -267,6 +267,64 @@ export class Surface3D {
     });
   }
 
+  // ---------- save / load ----------
+
+  /** The player's work as two lossless PNGs: paint colour, then paint / rust / old-paint amounts. */
+  exportLayers(): [string, string] {
+    const n = this.size, N = n * n;
+    const c = document.createElement('canvas');
+    c.width = c.height = n;
+    const ctx = c.getContext('2d')!;
+    const img = ctx.createImageData(n, n);
+    const d = img.data;
+    const out: string[] = [];
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i < N; i++) {
+        if (pass === 0) {
+          d[i * 4] = this.paintRGB[i * 3]; d[i * 4 + 1] = this.paintRGB[i * 3 + 1]; d[i * 4 + 2] = this.paintRGB[i * 3 + 2];
+        } else {
+          d[i * 4] = this.paintA[i]; d[i * 4 + 1] = this.rust[i]; d[i * 4 + 2] = this.old ? this.old[i] : 0;
+        }
+        d[i * 4 + 3] = 255;
+      }
+      ctx.putImageData(img, 0, 0);
+      out.push(c.toDataURL('image/png'));
+    }
+    return [out[0], out[1]];
+  }
+
+  /** Restore layers saved by exportLayers. */
+  async importLayers(urls: [string, string]) {
+    const n = this.size;
+    const read = async (url: string) => {
+      const im = new Image();
+      im.src = url;
+      await im.decode();
+      if (im.width !== n || im.height !== n) throw new Error('saved surface has the wrong size');
+      const c = document.createElement('canvas');
+      c.width = c.height = n;
+      const ctx = c.getContext('2d', { willReadFrequently: true })!;
+      ctx.drawImage(im, 0, 0);
+      return ctx.getImageData(0, 0, n, n).data;
+    };
+    const [p, m] = await Promise.all([read(urls[0]), read(urls[1])]);
+    for (let i = 0; i < n * n; i++) {
+      if (!this.kind[i]) continue;
+      this.paintRGB[i * 3] = p[i * 4]; this.paintRGB[i * 3 + 1] = p[i * 4 + 1]; this.paintRGB[i * 3 + 2] = p[i * 4 + 2];
+      this.paintA[i] = m[i * 4];
+      this.rust[i] = m[i * 4 + 1];
+      if (this.old) this.old[i] = m[i * 4 + 2];
+      this.touch(i);
+    }
+    this.uploadT = 0;
+    this.update(0);
+  }
+
+  dispose() {
+    this.map.dispose();
+    this.ormMap.dispose();
+  }
+
   // ---------- output ----------
 
   private composeTexel(i: number) {

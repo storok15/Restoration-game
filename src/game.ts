@@ -53,6 +53,10 @@ export class Game {
   stageIndex = 0;
   scores: Record<Job, number> = { strip: 0, blast: 0, paint: 0 };
   before: HTMLCanvasElement | null = null;
+  /** The truck on screen is one the player already restored (shown on the start screen). */
+  truckRestored = false;
+  /** Swap in a fresh rusty truck and start the level; set by main. */
+  onRestart: (() => void) | null = null;
   time = 0;
   private toastText = '';
   private toastT = 0;

@@ -1,6 +1,7 @@
 import { Game, HUD_BOTTOM, HUD_TOP, Ptr } from './game';
 import { World } from './three/world';
-import { Truck } from './truck';
+import { loadRestoredTruck } from './save';
+import { RestoredTruck, Truck } from './truck';
 import { H, text, W } from './ui';
 
 const gl = document.getElementById('gl') as HTMLCanvasElement;
@@ -53,7 +54,7 @@ function frame(now: number) {
   else world.update(dt);
   world.render();
   // Snapshot the rusty truck once the camera has settled, for the before/after photo.
-  if (game && !game.before && game.stageIndex === 0 && ++frames >= 40) game.captureBefore(gl);
+  if (game && !game.before && !game.truckRestored && game.stageIndex <= 1 && ++frames >= 40) game.captureBefore(gl);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, hud.width, hud.height);
   ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * ox, dpr * oy);
@@ -63,10 +64,29 @@ function frame(now: number) {
 }
 requestAnimationFrame(frame);
 
-// Let the loading text paint before the heavy texture setup.
-setTimeout(async () => {
+async function newGame(play: boolean) {
+  const old = game;
+  game = null;
+  frames = 0;
+  old?.truck.dispose();
   const truck = await Truck.load(world, Math.floor(Math.random() * 1e9));
-  game = new Game(world, truck, toLogical);
+  // Once level 1 is finished, the start screen shows the truck the player restored.
+  let restored = false;
+  const saved = play ? null : loadRestoredTruck<RestoredTruck>();
+  if (saved) {
+    try { await truck.importRestored(saved); restored = true; } catch { /* corrupt save: show the rusty truck */ }
+  }
+  const g = new Game(world, truck, toLogical);
+  g.truckRestored = restored;
+  g.onRestart = () => { void newGame(true); };
+  if (play) {
+    g.goto(1);
+    g.toast('Found in a barn: a rusty toy truck!');
+  }
+  game = g;
   // Exposed for automated play-testing.
-  (window as unknown as { __game: Game }).__game = game;
-}, 50);
+  (window as unknown as { __game: Game }).__game = g;
+}
+
+// Let the loading text paint before the heavy texture setup.
+setTimeout(() => { void newGame(false); }, 50);
