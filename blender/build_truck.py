@@ -453,17 +453,23 @@ join('chassis_trim', ctrim)
 # ---------------------------------------------------------------- wheels
 
 def make_rim(name, parent):
-    parts = [cyl('rim_base', 0.47, 0.42, (0, 0, 0), 'Y', segs=48, bev=0.02)]
-    # Dish (recessed face toward -Y = outward) built from a lathe.
-    parts.append(cyl('rim_lip', 0.47, 0.06, (0, -0.22, 0), 'Y', segs=48, r2=0.44))
-    parts.append(cyl('hub', 0.17, 0.1, (0, -0.24, 0), 'Y', segs=32, bev=0.015))
-    for i in range(6):
-        a = TAU * i / 6
-        parts.append(cyl('lug', 0.035, 0.08, (math.cos(a) * 0.28, -0.24, math.sin(a) * 0.28), 'Y', segs=6))
-    for i in range(16):
-        a = TAU * i / 16
-        parts.append(cyl('bead_bolt', 0.022, 0.06, (math.cos(a) * 0.41, -0.25, math.sin(a) * 0.41), 'Y', segs=6))
-    o = join(name, parts)
+    """Deep-dish RC monster truck rim: thick rounded lip, recessed face with a ring of
+    round holes, raised hex hub in the middle (the wheel screw goes through it).
+    Outer face toward -Y."""
+    barrel = cyl('rim_barrel', 0.47, 0.34, (0, 0.05, 0), 'Y', segs=48, bev=0.02)
+    # Lip: a thick ring around the dish.
+    lip = cyl('rim_lip', 0.49, 0.14, (0, -0.18, 0), 'Y', segs=48, bev=0.035)
+    boolean(lip, cyl('lip_cut', 0.39, 0.3, (0, -0.18, 0), 'Y', segs=48))
+    bevel(lip, 0.02, 3, 30)
+    apply_mods(lip)
+    # Recessed face: the barrel's front, with a ring of round holes.
+    for i in range(10):
+        a = TAU * i / 10
+        boolean(barrel, cyl('hole', 0.045, 0.12, (math.cos(a) * 0.27, -0.12, math.sin(a) * 0.27), 'Y', segs=16))
+    # Hex hub with a round boss for the screw.
+    hub = cyl('hub', 0.15, 0.14, (0, -0.19, 0), 'Y', segs=6, bev=0.015)
+    boss = cyl('boss', 0.09, 0.03, (0, -0.27, 0), 'Y', segs=24, bev=0.008)
+    o = join(name, [barrel, lip, hub, boss])
     o.parent = parent
     return o
 

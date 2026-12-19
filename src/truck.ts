@@ -172,9 +172,9 @@ export class Truck {
     // One screw in each hub (wheels are modeled with their outer face toward local +z).
     for (const id of WHEEL_IDS) {
       const g = this.nodes[id].group;
-      const hub = new THREE.Vector3(0, 0, 0.29).applyQuaternion(g.quaternion).add(g.position);
+      const hub = new THREE.Vector3(0, 0, 0.285).applyQuaternion(g.quaternion).add(g.position);
       // Axle ends are 1.18 out from the middle (wheels sit at 1.25).
-      this.addScrew(id, new THREE.Vector3(0, 0, 0.29), new THREE.Vector3(0, 0, 1), new THREE.Vector3(hub.x, hub.y, Math.sign(hub.z) * 1.184));
+      this.addScrew(id, new THREE.Vector3(0, 0, 0.285), new THREE.Vector3(0, 0, 1), new THREE.Vector3(hub.x, hub.y, Math.sign(hub.z) * 1.184));
     }
     // Two screws through the face of each bumper into the frame arms.
     for (const [id, x] of [['bumperF', 1], ['bumperR', -1]] as const) {
