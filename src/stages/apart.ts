@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Game, Hint, Ptr, Stage } from '../game';
 import { owns } from '../save';
-import { BUMPER_IDS, GLASS_IDS, GlassId, PART_NAMES, PieceId, Screw, WHEEL_IDS } from '../truck';
+import { BUMPER_IDS, GLASS_IDS, GlassId, PART_NAMES, PieceId, Screw, WHEEL_IDS, WheelId } from '../truck';
 import { dist } from '../util';
 
 const MOVABLE: PieceId[] = [...GLASS_IDS, ...BUMPER_IDS, 'body', ...WHEEL_IDS];
@@ -11,6 +11,14 @@ export const TRUCK_VIEW = { target: new THREE.Vector3(0.3, 1.6, 0.5), w: 6.4, h:
 export function frameTruck(g: Game, yaw = 0.45, pitch = 0.25) {
   g.world.frame(TRUCK_VIEW.w, TRUCK_VIEW.h, TRUCK_VIEW.target, { yaw, pitch });
 }
+
+/** Wider view that takes in the parts laid out on the bench. */
+const BENCH_VIEW = { target: new THREE.Vector3(-0.2, 1.3, 0.7), w: 10, h: 5.2 };
+function frameBench(g: Game) {
+  g.world.frame(BENCH_VIEW.w, BENCH_VIEW.h, BENCH_VIEW.target);
+}
+
+const isWheel = (id: PieceId): id is WheelId => (WHEEL_IDS as PieceId[]).includes(id);
 
 function holeWorld(g: Game, s: Screw) {
   return g.truck.nodes[s.part].group.localToWorld(s.local.clone());
@@ -72,7 +80,11 @@ function pieceHint(g: Game, id: PieceId, text: string): Hint {
 }
 
 function wiggle(g: Game, obj: THREE.Object3D) {
-  g.world.tweens.add(0.45, (k) => { obj.rotation.z = Math.sin(k * Math.PI * 6) * 0.04 * (1 - k); });
+  const base = obj.quaternion.clone();
+  const z = new THREE.Vector3(0, 0, 1);
+  g.world.tweens.add(0.45, (k) => {
+    obj.quaternion.copy(base).multiply(new THREE.Quaternion().setFromAxisAngle(z, Math.sin(k * Math.PI * 6) * 0.04 * (1 - k)));
+  });
 }
 
 /** Shared press-and-hold screwdriver handling. */
@@ -110,6 +122,8 @@ abstract class ScrewStage {
 export class DisassembleStage extends ScrewStage implements Stage {
   step = 0;
   private turned = false;
+  private wide = false;
+  private stack: WheelId[] = [];
 
   constructor(g: Game) {
     super(g);
@@ -151,12 +165,10 @@ export class DisassembleStage extends ScrewStage implements Stage {
     node.removed = true;
     this.g.sfx.pick();
     if (isGlass(id)) this.g.sfx.clink();
-    const up = node.group.position.clone().add(isGlass(id) ? new THREE.Vector3(0, 1.4, 0) : new THREE.Vector3(0, 2.2, -0.5));
-    const side = id === 'body' || isGlass(id) ? -8 : 8;
-    this.g.world.tweens.arc(node.group, up, 0.45, 0, () => {
-      const away = up.clone().add(new THREE.Vector3(side, 2, -3));
-      this.g.world.tweens.arc(node.group, away, 0.5, 0.5, () => { node.group.visible = false; });
-    });
+    // Lay it on the bench; wheels go on a stack.
+    const slot = isWheel(id) ? this.stack.push(id) - 1 : 0;
+    t.moveTo(id, t.benchPose(id, slot), 0.85, 1.8, () => this.g.sfx.clunk());
+    if (!this.wide) { this.wide = true; frameBench(this.g); }
     if (this.next()) { this.g.sfx.tada(); this.g.toast('Truck taken apart!'); }
     return true;
   }
@@ -197,11 +209,13 @@ export class RebuildStage extends ScrewStage implements Stage {
   private ghostMat = new THREE.MeshBasicMaterial({ color: '#7dd3fc', transparent: true, opacity: 0.25, depthWrite: false });
   private t = 0;
   private done = false;
+  private stack: WheelId[] = [...WHEEL_IDS];
 
   constructor(g: Game) {
     super(g);
     const t = g.truck;
     frameTruck(g);
+    frameBench(g);
     t.setScrewsShiny(true);
     t.setTrimClean(true);
     t.nodes.chassis.group.visible = true;
@@ -210,11 +224,12 @@ export class RebuildStage extends ScrewStage implements Stage {
     for (const id of MOVABLE) {
       const n = t.pieces[id];
       n.removed = true;
-      n.group.visible = false;
-      n.group.position.copy(n.home);
-      n.group.quaternion.copy(n.homeQuat);
+      n.group.visible = true;
+      // Waiting on the bench where it was left.
+      t.moveTo(id, t.benchPose(id, isWheel(id) ? this.stack.indexOf(id) : 0), 0);
       const ghost = new THREE.Group();
       ghost.position.copy(n.home);
+      ghost.quaternion.copy(n.homeQuat);
       for (const child of n.group.children) {
         if (t.screws.some((s) => s.mesh === child)) continue;
         const c = child.clone(true);
@@ -246,16 +261,27 @@ export class RebuildStage extends ScrewStage implements Stage {
 
   down(p: Ptr) {
     const t = this.g.truck;
-    const id = pickPiece(this.g, p, [...this.ghosts.keys()], (id) => this.ghosts.get(id)!);
+    // Tap the glowing outline on the truck, or the part itself on the bench.
+    const ids = [...this.ghosts.keys()];
+    const id = pickPiece(this.g, p, ids, (id) => this.ghosts.get(id)!)
+      ?? pickPiece(this.g, p, ids, (id) => t.pieces[id].group);
     if (id) {
+      if (isGlass(id) && t.pieces.body.removed) {
+        wiggle(this.g, t.pieces[id].group);
+        this.g.toast('Put the body on first!');
+        return true;
+      }
       const gh = this.ghosts.get(id)!;
       gh.removeFromParent();
       this.ghosts.delete(id);
       const n = t.pieces[id];
-      n.group.visible = true;
-      n.group.position.copy(n.home).add(new THREE.Vector3(0, 3, 0));
       this.g.sfx.pick();
-      this.g.world.tweens.arc(n.group, n.home.clone(), 0.6, 0, () => { n.removed = false; this.g.sfx.clunk(); });
+      t.moveTo(id, { pos: n.home.clone(), quat: n.homeQuat.clone() }, 0.75, 1.8, () => { n.removed = false; this.g.sfx.clunk(); });
+      if (isWheel(id)) {
+        // Wheels above it on the stack drop down.
+        this.stack = this.stack.filter((w) => w !== id);
+        this.stack.forEach((w, i) => t.moveTo(w, t.benchPose(w, i), 0.3, 0));
+      }
       return true;
     }
     const s = pickScrew(this.g, p, (s) => (s.state === 'dish' || s.state === 'ready') && !t.nodes[s.part].removed);

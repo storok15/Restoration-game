@@ -1,5 +1,6 @@
 // Procedural 3D models: truck parts (extruded from their 2D profiles), tires, screws, tools and props.
 import * as THREE from 'three';
+import { benchCabinet, benchVise, paintShelf, pegboardTools } from './garage';
 
 // ---------- Screws ----------
 
@@ -190,9 +191,22 @@ export function bench(): THREE.Group {
   });
   const top = new THREE.Mesh(new THREE.BoxGeometry(18, 0.4, 9), new THREE.MeshStandardMaterial({ map: wood, roughness: 0.75 }));
   top.position.set(0, -0.2, 0.5);
-  top.name = 'benchTop';
   top.receiveShadow = true;
-  g.add(top);
+  // Everything that sits on the bench hides together when the camera dips below it.
+  const onTop = new THREE.Group();
+  onTop.name = 'benchTop';
+  onTop.add(top);
+  const vise = benchVise();
+  vise.position.set(5.6, 0, 3.0);
+  vise.rotation.y = -0.35;
+  onTop.add(vise);
+  const shelf = paintShelf();
+  shelf.position.set(0.4, 0, -3.55);
+  onTop.add(shelf);
+  const cab = benchCabinet(17.6, 7);
+  cab.position.set(0, -0.4, 4.8);
+  onTop.add(cab);
+  g.add(onTop);
   const peg = canvasTex(128, 128, (c) => {
     c.fillStyle = '#7b6a55';
     c.fillRect(0, 0, 128, 128);
@@ -204,5 +218,9 @@ export function bench(): THREE.Group {
   wall.position.set(0, -1, -4);
   wall.receiveShadow = true;
   g.add(wall);
+  const tools = pegboardTools();
+  tools.position.z = -3.97;
+  tools.name = 'pegTools';
+  g.add(tools);
   return g;
 }

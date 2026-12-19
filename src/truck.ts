@@ -63,6 +63,27 @@ export interface Screw {
 }
 
 export const DISH_POS = new THREE.Vector3(2.65, 0, 2.55);
+
+/** Where each removed piece lies on the bench: spot (x, z) and how it is turned to lie flat. */
+const up = new THREE.Vector3(0, 1, 0);
+const flat = (n: [number, number, number]) => new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(...n).normalize(), up);
+const turnY = (a: number) => new THREE.Quaternion().setFromAxisAngle(up, a);
+const BENCH: Record<PieceId, { x: number; z: number; q: THREE.Quaternion }> = {
+  body: { x: -4.2, z: -0.4, q: turnY(Math.PI / 2) },
+  chassis: { x: 0, z: 0, q: new THREE.Quaternion() },
+  bumperF: { x: -0.6, z: 2.75, q: turnY(Math.PI / 2) },
+  bumperR: { x: -0.6, z: 3.5, q: turnY(Math.PI / 2) },
+  // Wheels lie on their sides in a stack.
+  wFN: { x: 4.0, z: -1.5, q: flat([0, 0, 1]) },
+  wFF: { x: 4.0, z: -1.5, q: flat([0, 0, 1]) },
+  wRN: { x: 4.0, z: -1.5, q: flat([0, 0, 1]) },
+  wRF: { x: 4.0, z: -1.5, q: flat([0, 0, 1]) },
+  // Glass lies face up.
+  gWS: { x: -3.3, z: 3.3, q: flat([0.887, 0.46, 0]) },
+  gRW: { x: -2.5, z: 3.3, q: flat([-0.868, 0.496, 0]) },
+  gN: { x: -4.6, z: 2.6, q: flat([0, 0, 1]) },
+  gF: { x: -4.6, z: 3.4, q: flat([0, 0, -1]) },
+};
 const BACK_OUT = 0.24;
 
 const GROUP_NAMES: Record<PieceId, string> = {
@@ -316,6 +337,37 @@ export class Truck {
     const to = c.clone().sub(n.center.clone().applyQuaternion(n.group.quaternion));
     if (dur <= 0) n.group.position.copy(to);
     else this.world.tweens.arc(n.group, to, dur, height);
+  }
+
+  /** Pose that lays a piece on the bench; wheels stack, `slot` counts from the bottom. */
+  benchPose(id: PieceId, slot = 0): { pos: THREE.Vector3; quat: THREE.Quaternion } {
+    const b = BENCH[id];
+    const g = this.pieces[id].group;
+    const keepP = g.position.clone(), keepQ = g.quaternion.clone();
+    g.position.set(0, 0, 0);
+    g.quaternion.copy(b.q);
+    g.updateMatrixWorld(true);
+    const box = new THREE.Box3();
+    g.traverse((o) => {
+      if (o instanceof THREE.Mesh && o.name !== 'screw_hole' && !this.screws.some((s) => s.mesh === o || s.mesh.children.includes(o))) {
+        box.expandByObject(o);
+      }
+    });
+    g.position.copy(keepP);
+    g.quaternion.copy(keepQ);
+    g.updateMatrixWorld(true);
+    const c = box.getCenter(new THREE.Vector3());
+    const h = box.max.y - box.min.y;
+    return { pos: new THREE.Vector3(b.x - c.x, -box.min.y + slot * h, b.z - c.z), quat: b.q.clone() };
+  }
+
+  /** Fly a piece to a pose (position arc plus turn). */
+  moveTo(id: PieceId, pose: { pos: THREE.Vector3; quat: THREE.Quaternion }, dur = 0.7, height = 1.2, done?: () => void) {
+    const g = this.pieces[id].group;
+    const from = g.quaternion.clone();
+    if (dur <= 0) { g.position.copy(pose.pos); g.quaternion.copy(pose.quat); done?.(); return; }
+    this.world.tweens.arc(g, pose.pos.clone(), dur, height, done);
+    this.world.tweens.add(dur, (k) => g.quaternion.slerpQuaternions(from, pose.quat, k));
   }
 
   goHome(id: PieceId, dur = 0.8) {
