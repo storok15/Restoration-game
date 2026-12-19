@@ -1,0 +1,93 @@
+// Player progress kept on this device: coins, shop purchases, daily reward streak, settings.
+
+export interface SaveData {
+  coins: number;
+  owned: string[];
+  /** Local date (YYYY-MM-DD) of the last daily reward claim. */
+  lastClaim: string | null;
+  /** Streak day of the last claim, 0..6. */
+  streak: number;
+  muted: boolean;
+}
+
+const KEY = 'restoration-save-v1';
+const DEFAULTS: SaveData = { coins: 100, owned: [], lastClaim: null, streak: -1, muted: false };
+
+export function localDate(d = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+function load(): SaveData {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) return { ...DEFAULTS, ...JSON.parse(raw) };
+  } catch { /* storage unavailable: play without saving */ }
+  return { ...DEFAULTS };
+}
+
+export const save: SaveData = load();
+
+export function persist() {
+  try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* ignore */ }
+}
+
+export const owns = (id: string) => save.owned.includes(id);
+
+// ---------- Daily reward ----------
+
+export const DAILY_REWARDS = [50, 75, 100, 125, 150, 200, 300];
+
+/** Which streak day (0..6) today's claim would be, and whether it is still available. */
+export function dailyStatus(now = new Date()): { day: number; available: boolean } {
+  const today = localDate(now);
+  if (save.lastClaim === today) return { day: save.streak, available: false };
+  const y = new Date(now);
+  y.setDate(y.getDate() - 1);
+  const continues = save.lastClaim === localDate(y);
+  return { day: continues ? (save.streak + 1) % 7 : 0, available: true };
+}
+
+export function claimDaily(now = new Date()): number {
+  const st = dailyStatus(now);
+  if (!st.available) return 0;
+  const coins = DAILY_REWARDS[st.day];
+  save.coins += coins;
+  save.streak = st.day;
+  save.lastClaim = localDate(now);
+  persist();
+  return coins;
+}
+
+// ---------- Shop ----------
+
+export interface ShopItem {
+  id: string;
+  name: string;
+  desc: string;
+  price: number;
+  kind: 'paint' | 'tool';
+  /** Paint items: the colors they unlock. */
+  colors?: string[];
+}
+
+export const SHOP: ShopItem[] = [
+  { id: 'hot-colors', name: 'Hot Rod Colors', desc: 'Lime, hot pink, sky blue and tangerine paint', price: 250, kind: 'paint', colors: ['#84cc16', '#ec4899', '#38bdf8', '#fb923c'] },
+  { id: 'metallic-gold', name: 'Metallic Gold', desc: 'A shiny gold paint for show trucks', price: 400, kind: 'paint', colors: ['#d4a017'] },
+  { id: 'wide-nozzle', name: 'Wide Airbrush Nozzle', desc: 'Paint covers 30% more with each pass', price: 300, kind: 'tool' },
+  { id: 'turbo-blaster', name: 'Turbo Sandblaster', desc: 'Blasts rust away 40% faster', price: 350, kind: 'tool' },
+  { id: 'power-scraper', name: 'Power Scraper', desc: 'Strips old paint 40% faster', price: 250, kind: 'tool' },
+  { id: 'power-driver', name: 'Electric Screwdriver', desc: 'Turns screws twice as fast', price: 200, kind: 'tool' },
+];
+
+export function buy(item: ShopItem): boolean {
+  if (owns(item.id) || save.coins < item.price) return false;
+  save.coins -= item.price;
+  save.owned.push(item.id);
+  persist();
+  return true;
+}
+
+export function extraColors(): string[] {
+  return SHOP.filter((i) => i.colors && owns(i.id)).flatMap((i) => i.colors!);
+}
