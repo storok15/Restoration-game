@@ -120,3 +120,38 @@ export function paintDrop(ctx: CanvasRenderingContext2D, x: number, y: number, s
     ctx.stroke();
   });
 }
+
+/** Little monster truck, side view, centred on (x, y). */
+export function truck(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, color: string) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(s / 100, s / 100);
+  ctx.fillStyle = color;
+  ctx.beginPath(); ctx.roundRect(-46, -14, 92, 22, 5); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(-14, -14); ctx.lineTo(-8, -34); ctx.lineTo(18, -34); ctx.lineTo(28, -14); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#bae6fd';
+  ctx.beginPath(); ctx.moveTo(-4, -16); ctx.lineTo(0, -30); ctx.lineTo(15, -30); ctx.lineTo(22, -16); ctx.closePath(); ctx.fill();
+  for (const wx of [-28, 28]) {
+    ctx.fillStyle = '#111827';
+    ctx.beginPath(); ctx.arc(wx, 16, 19, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#9ca3af';
+    ctx.beginPath(); ctx.arc(wx, 16, 8, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
+
+/** Padlock centred on (x, y). */
+export function lock(ctx: CanvasRenderingContext2D, x: number, y: number, s: number) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(s / 100, s / 100);
+  ctx.strokeStyle = '#94a3b8';
+  ctx.lineWidth = 10;
+  ctx.beginPath(); ctx.arc(0, -10, 20, Math.PI, 0); ctx.lineTo(20, 4); ctx.moveTo(-20, 4); ctx.lineTo(-20, -10); ctx.stroke();
+  ctx.fillStyle = '#64748b';
+  ctx.beginPath(); ctx.roundRect(-30, 0, 60, 44, 8); ctx.fill();
+  ctx.fillStyle = '#1e293b';
+  ctx.beginPath(); ctx.arc(0, 18, 7, 0, Math.PI * 2); ctx.fill();
+  ctx.fillRect(-3, 18, 6, 14);
+  ctx.restore();
+}

@@ -3,9 +3,10 @@ import * as icons from '../icons';
 import { buy, claimDaily, DAILY_REWARDS, dailyStatus, owns, persist, save, SHOP, ShopItem } from '../save';
 import { button, inRect, Rect, star, text, W } from '../ui';
 import { dist, Vec } from '../util';
+import { LEVEL_SLOTS, LEVELS, levelStars, totalStars } from '../levels';
 import { frameTruck } from './apart';
 
-type Modal = 'daily' | 'shop' | null;
+type Modal = 'daily' | 'shop' | 'levels' | null;
 
 const START_BTN: Rect = { x: 200, y: 1062, w: 320, h: 112 };
 const DAILY_BTN: Vec = { x: 104, y: 1118 };
@@ -13,11 +14,14 @@ const SHOP_BTN: Vec = { x: 616, y: 1118 };
 const ICON_R = 64;
 const SOUND_BTN: Vec = { x: 64, y: 60 };
 const COIN_PILL: Rect = { x: 500, y: 32, w: 196, h: 58 };
+const LEVELS_PILL: Rect = { x: 116, y: 32, w: 236, h: 58 };
 
 const DAILY_PANEL: Rect = { x: 60, y: 240, w: 600, h: 720 };
 const CLAIM_BTN: Rect = { x: 200, y: 820, w: 320, h: 96 };
 const SHOP_PANEL: Rect = { x: 36, y: 150, w: 648, h: 980 };
 const SHOP_ROW0 = 290, SHOP_ROW_H = 132;
+const LEVELS_PANEL: Rect = { x: 36, y: 150, w: 648, h: 980 };
+const levelCard = (i: number): Rect => ({ x: 56 + (i % 2) * 314, y: 300 + Math.floor(i / 2) * 160, w: 294, h: 144 });
 const priceBtn = (i: number): Rect => ({ x: 492, y: SHOP_ROW0 + i * SHOP_ROW_H + 30, w: 164, h: 66 });
 
 /** One coin flying from where it was earned to the coin counter. */
@@ -58,14 +62,9 @@ export class TitleStage implements Stage {
   down(p: Ptr) {
     if (this.modal === 'daily') return this.downDaily(p), true;
     if (this.modal === 'shop') return this.downShop(p), true;
-    if (inRect(p, START_BTN)) {
-      this.g.sfx.clunk();
-      // The restored truck stays on show; a new rusty one comes out of the barn.
-      if (this.g.truckRestored && this.g.onRestart) { this.g.onRestart(); return true; }
-      this.g.goto(1);
-      this.g.toast('Found in a barn: a rusty toy truck!');
-      return true;
-    }
+    if (this.modal === 'levels') return this.downLevels(p), true;
+    if (inRect(p, START_BTN)) { this.start(); return true; }
+    if (inRect(p, LEVELS_PILL)) { this.open('levels'); return true; }
     if (dist(p, DAILY_BTN) < ICON_R + 10) { this.open('daily'); return true; }
     if (dist(p, SHOP_BTN) < ICON_R + 10) { this.open('shop'); return true; }
     if (dist(p, SOUND_BTN) < 40) {
@@ -76,6 +75,22 @@ export class TitleStage implements Stage {
       return true;
     }
     return false;
+  }
+
+  private start() {
+    this.g.sfx.clunk();
+    // The restored truck stays on show; a new rusty one comes out of the barn.
+    if (this.g.truckRestored && this.g.onRestart) { this.g.onRestart(); return; }
+    this.g.goto(1);
+    this.g.toast('Found in a barn: a rusty toy truck!');
+  }
+
+  private downLevels(p: Ptr) {
+    if (this.closeHit(p, LEVELS_PANEL)) { this.modal = null; return; }
+    for (let i = 0; i < LEVEL_SLOTS; i++) {
+      if (!inRect(p, levelCard(i))) continue;
+      if (LEVELS[i]) { this.modal = null; this.start(); } else { this.g.sfx.clunk(); this.g.toast('New levels coming soon!'); }
+    }
   }
 
   private closeHit(p: Vec, panel: Rect) {
@@ -136,6 +151,7 @@ export class TitleStage implements Stage {
 
     this.logo(ctx);
     this.topBar(ctx);
+    this.levelsPill(ctx);
 
     if (this.g.truckRestored && save.level1Stars > 0) {
       text(ctx, 'LEVEL 1 · RESTORED', W / 2 - 50, 1022, 22, '#fbbf24', 'center', '700');
@@ -153,6 +169,7 @@ export class TitleStage implements Stage {
 
     if (this.modal === 'daily') this.dailyModal(ctx);
     if (this.modal === 'shop') this.shopModal(ctx);
+    if (this.modal === 'levels') this.levelsModal(ctx);
     this.coinsInFlight(ctx);
   }
 
@@ -194,6 +211,52 @@ export class TitleStage implements Stage {
     ctx.stroke();
     icons.coin(ctx, r.x + 30, r.y + r.h / 2, 21);
     text(ctx, Math.round(this.shown).toLocaleString(), r.x + r.w - 22, r.y + r.h / 2 + 1, 28, '#fde68a', 'right', '800');
+  }
+
+  private levelsPill(ctx: CanvasRenderingContext2D) {
+    const r = LEVELS_PILL;
+    ctx.fillStyle = 'rgba(15,23,42,0.8)';
+    ctx.beginPath(); ctx.roundRect(r.x, r.y, r.w, r.h, r.h / 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(251,191,36,0.5)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    star(ctx, r.x + 30, r.y + r.h / 2, 16, true);
+    text(ctx, 'Levels', r.x + 56, r.y + r.h / 2 + 1, 26, '#f8fafc', 'left', '800');
+    text(ctx, `${totalStars()}/${LEVEL_SLOTS * 3}`, r.x + r.w - 20, r.y + r.h / 2 + 1, 24, '#fde68a', 'right', '800');
+  }
+
+  private levelsModal(ctx: CanvasRenderingContext2D) {
+    const r = LEVELS_PANEL;
+    this.panel(ctx, r, 'Levels');
+    const total = totalStars();
+    star(ctx, W / 2 - 112, r.y + 102, 15, true);
+    text(ctx, `${total} of ${LEVEL_SLOTS * 3} stars earned`, W / 2 - 88, r.y + 103, 24, 'rgba(255,255,255,0.8)', 'left', '600');
+    for (let i = 0; i < LEVEL_SLOTS; i++) {
+      const c = levelCard(i);
+      const lv = LEVELS[i];
+      const stars = lv ? levelStars(lv.n) : 0;
+      ctx.fillStyle = lv ? (stars ? '#14532d' : '#78350f') : '#0f172a';
+      ctx.beginPath(); ctx.roundRect(c.x, c.y, c.w, c.h, 18); ctx.fill();
+      if (lv && !stars) {
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 3 + Math.sin(this.t * 5) * 1.5;
+        ctx.stroke();
+      }
+      // Number badge.
+      ctx.fillStyle = lv ? '#f59e0b' : '#334155';
+      ctx.beginPath(); ctx.arc(c.x + 34, c.y + 34, 22, 0, Math.PI * 2); ctx.fill();
+      text(ctx, `${i + 1}`, c.x + 34, c.y + 35, 24, lv ? '#1f1300' : '#94a3b8', 'center', '900');
+      if (lv) {
+        icons.truck(ctx, c.x + c.w - 62, c.y + 46, 70, stars ? '#2563eb' : '#9a5b2c');
+        text(ctx, lv.name, c.x + 18, c.y + 86, 21, '#f8fafc', 'left', '800');
+        for (let k = 0; k < 3; k++) star(ctx, c.x + 32 + k * 36, c.y + 118, 13, k < stars);
+        text(ctx, stars ? 'Restored' : 'Play!', c.x + c.w - 18, c.y + 119, 20, stars ? '#86efac' : '#fde68a', 'right', '800');
+      } else {
+        icons.lock(ctx, c.x + c.w / 2 + 30, c.y + 58, 60);
+        text(ctx, 'Coming soon', c.x + c.w / 2 + 30, c.y + 116, 20, '#64748b', 'center', '700');
+      }
+    }
+    ctx.restore();
   }
 
   private iconTile(ctx: CanvasRenderingContext2D, c: Vec, color: string, label: string, draw: () => void) {
