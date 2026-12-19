@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { benchCabinet, benchVise, paintShelf } from './garage';
 import { pegboardTools } from './pegboard';
+import { toolChest } from './toolchest';
 
 // ---------- Screws ----------
 
@@ -190,7 +191,7 @@ export function bench(): THREE.Group {
       c.fillRect(0, y + 84, 1024, 2);
     }
   });
-  const top = new THREE.Mesh(new THREE.BoxGeometry(18, 0.4, 9), new THREE.MeshStandardMaterial({ map: wood, roughness: 0.75 }));
+  const top = new THREE.Mesh(new THREE.BoxGeometry(12.4, 0.4, 9), new THREE.MeshStandardMaterial({ map: wood, roughness: 0.75 }));
   top.position.set(0, -0.2, 0.5);
   top.receiveShadow = true;
   // Everything that sits on the bench hides together when the camera dips below it.
@@ -198,15 +199,26 @@ export function bench(): THREE.Group {
   onTop.name = 'benchTop';
   onTop.add(top);
   const vise = benchVise();
-  vise.position.set(5.6, 0, 3.0);
+  vise.position.set(5.3, 0, 3.0);
   vise.rotation.y = -0.35;
   onTop.add(vise);
   const shelf = paintShelf();
   shelf.position.set(0.4, 0, -3.55);
   onTop.add(shelf);
-  const cab = benchCabinet(17.6, 7);
+  const cab = benchCabinet(12, 7);
   cab.position.set(0, -0.4, 4.8);
   onTop.add(cab);
+  // Rolling tool chests at both ends of the bench, and the shop floor they stand on.
+  for (const s of [-1, 1] as const) {
+    const chest = toolChest('#b3261e', 7.5, s);
+    chest.position.set(s * 7.9, -7.4, -3.98);
+    onTop.add(chest);
+  }
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 24), new THREE.MeshStandardMaterial({ color: '#77736d', roughness: 0.92 }));
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.set(0, -7.4, 8);
+  floor.receiveShadow = true;
+  onTop.add(floor);
   g.add(onTop);
   const peg = canvasTex(128, 128, (c) => {
     // Black pegboard: matte board with dark holes and a faint lit rim.
