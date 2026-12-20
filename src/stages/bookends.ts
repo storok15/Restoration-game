@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import type { Game, Stage } from '../game';
-import { PIECE_IDS, WHEEL_IDS } from '../truck';
 import { coin } from '../icons';
 import { persist, save, saveRestoredTruck } from '../save';
 import { star, text, W } from '../ui';
@@ -21,12 +20,14 @@ export class RevealStage implements Stage {
     this.stars = this.quality >= 0.97 ? 3 : this.quality >= 0.9 ? 2 : 1;
     this.coins = 50 + this.stars * 50;
     save.coins += this.coins;
-    save.level1Stars = Math.max(save.level1Stars, this.stars);
+    const n = g.level.n;
+    save.stars[n] = Math.max(save.stars[n] ?? 0, this.stars);
+    save.lastLevel = n;
     persist();
     g.truckRestored = true;
     const t = g.truck;
-    for (const id of PIECE_IDS) { t.pieces[id].group.visible = true; t.goHome(id, 0); }
-    for (const id of WHEEL_IDS) t.wheels[id].tire.visible = true;
+    for (const id of Object.keys(t.pieces)) { t.pieces[id].group.visible = true; t.goHome(id, 0); }
+    for (const id of t.wheelIds) t.wheels[id].tire.visible = true;
     t.stands.visible = true;
     frameTruck(g, 0.5, 0.22);
     const colors = ['#f87171', '#fbbf24', '#34d399', '#60a5fa', '#c084fc'];
@@ -44,7 +45,7 @@ export class RevealStage implements Stage {
   update(dt: number) {
     this.t += dt;
     // Keep the paint job so the start screen can show this truck (after the first frames, to avoid a hitch).
-    if (!this.saved && this.t > 0.5) { this.saved = true; saveRestoredTruck(this.g.truck.exportRestored()); }
+    if (!this.saved && this.t > 0.5) { this.saved = true; saveRestoredTruck(this.g.level.n, this.g.truck.exportRestored()); }
     if (!this.coinSound && this.t > 1.6) { this.coinSound = true; this.g.sfx.coin(); }
     this.g.truck.root.rotation.y += dt * 0.4;
     this.g.truck.stands.rotation.y = this.g.truck.root.rotation.y;

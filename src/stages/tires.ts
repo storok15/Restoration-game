@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import type { Game, Hint, Ptr, Stage } from '../game';
 import { tireLever } from '../three/models';
-import { WHEEL_IDS, WheelId } from '../truck';
 
 const GRID: [number, number][] = [[-1.15, 3.45], [1.15, 3.45], [-1.15, 1.15], [1.15, 1.15]];
 const Z = 1;
@@ -9,8 +8,8 @@ const Z = 1;
 /** Pry the tires off the rims with a tire lever (or push them back on when rebuilding). */
 export class TireStage implements Stage {
   step: number;
-  private holding: WheelId | null = null;
-  private progress: Record<WheelId, number> = { wFN: 0, wFF: 0, wRN: 0, wRF: 0 };
+  private holding: string | null = null;
+  private progress: Record<string, number> = {};
   private lever = tireLever();
   private tickT = 0;
 
@@ -20,7 +19,8 @@ export class TireStage implements Stage {
     g.world.frame(4.8, 4.7, new THREE.Vector3(0, 2.3, Z), { yaw: 0, pitch: 0.12 });
     for (const pc of Object.values(t.pieces)) pc.group.visible = false;
     t.stands.visible = false;
-    WHEEL_IDS.forEach((id, i) => {
+    t.wheelIds.forEach((id, i) => {
+      this.progress[id] = 0;
       const n = t.nodes[id];
       n.group.visible = true;
       n.group.rotation.set(0, 0, 0);
@@ -43,7 +43,7 @@ export class TireStage implements Stage {
   }
 
   private remaining() {
-    return WHEEL_IDS.filter((id) => this.g.truck.wheels[id].tireOn !== (this.mode === 'on'));
+    return this.g.truck.wheelIds.filter((id) => this.g.truck.wheels[id].tireOn !== (this.mode === 'on'));
   }
 
   instruction() {
@@ -80,11 +80,12 @@ export class TireStage implements Stage {
     // Lever hooked under the bead at the top of the tire, swinging forward.
     const c = t.nodes[id].group.position;
     this.lever.visible = true;
-    this.lever.position.set(c.x, c.y + 0.58, c.z + 0.36);
+    const k1 = t.spec.wheelK;
+    this.lever.position.set(c.x, c.y + 0.58 * k1, c.z + 0.36 * k1);
     this.lever.rotation.set(this.mode === 'off' ? 0.2 + k * 1.3 : 1.5 - k * 1.3, 0, 0);
     w.tire.visible = true;
     const out = this.mode === 'off' ? k : 1 - k;
-    w.tire.position.set(0, out * 0.08, out * 0.45);
+    w.tire.position.set(0, out * 0.08 * k1, out * 0.45 * k1);
     w.tire.rotation.x = -out * 0.35;
     this.tickT -= dt;
     if (this.tickT <= 0) { this.g.sfx.ratchet(); this.tickT = 0.14; }
@@ -94,7 +95,7 @@ export class TireStage implements Stage {
       this.g.sfx.clunk();
       if (this.mode === 'off') {
         w.tireOn = false;
-        this.g.world.tweens.arc(w.tire, new THREE.Vector3(id[1] === 'F' ? 6 : -6, -4, 2), 0.7, 1.2, () => { w.tire.visible = false; });
+        this.g.world.tweens.arc(w.tire, new THREE.Vector3(c.x > 0 ? 6 : -6, -4, 2), 0.7, 1.2, () => { w.tire.visible = false; });
       } else {
         w.tireOn = true;
         w.tire.position.set(0, 0, 0);

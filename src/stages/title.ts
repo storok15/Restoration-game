@@ -3,7 +3,7 @@ import * as icons from '../icons';
 import { buy, claimDaily, DAILY_REWARDS, dailyStatus, owns, persist, save, SHOP, ShopItem } from '../save';
 import { button, inRect, Rect, star, text, W } from '../ui';
 import { dist, Vec } from '../util';
-import { LEVEL_SLOTS, LEVELS, levelStars, totalStars } from '../levels';
+import { Level, LEVEL_SLOTS, LEVELS, levelStars, nextLevel, totalStars, unlocked } from '../levels';
 import { frameTruck } from './apart';
 
 type Modal = 'daily' | 'shop' | 'levels' | null;
@@ -77,19 +77,22 @@ export class TitleStage implements Stage {
     return false;
   }
 
-  private start() {
+  private start(level: Level = nextLevel()) {
     this.g.sfx.clunk();
-    // The restored truck stays on show; a new rusty one comes out of the barn.
-    if (this.g.truckRestored && this.g.onRestart) { this.g.onRestart(); return; }
+    // A restored truck stays on show; a new rusty one comes out for the level.
+    if ((this.g.truckRestored || this.g.level !== level) && this.g.onRestart) { this.g.onRestart(level); return; }
     this.g.goto(1);
-    this.g.toast('Found in a barn: a rusty toy truck!');
+    this.g.toast(level.intro);
   }
 
   private downLevels(p: Ptr) {
     if (this.closeHit(p, LEVELS_PANEL)) { this.modal = null; return; }
     for (let i = 0; i < LEVEL_SLOTS; i++) {
       if (!inRect(p, levelCard(i))) continue;
-      if (LEVELS[i]) { this.modal = null; this.start(); } else { this.g.sfx.clunk(); this.g.toast('New levels coming soon!'); }
+      const lv = LEVELS[i];
+      if (lv && unlocked(lv.n)) { this.modal = null; this.start(lv); }
+      else if (lv) { this.g.sfx.clunk(); this.g.toast(`Finish level ${lv.n - 1} to unlock this one`); }
+      else { this.g.sfx.clunk(); this.g.toast('New levels coming soon!'); }
     }
   }
 
@@ -153,12 +156,8 @@ export class TitleStage implements Stage {
     this.topBar(ctx);
     this.levelsPill(ctx);
 
-    if (this.g.truckRestored && save.level1Stars > 0) {
-      text(ctx, 'LEVEL 1 · RESTORED', W / 2 - 50, 1022, 22, '#fbbf24', 'center', '700');
-      for (let i = 0; i < 3; i++) star(ctx, W / 2 + 92 + i * 30, 1021, 12, i < save.level1Stars);
-    } else {
-      text(ctx, 'LEVEL 1 · RUSTY MONSTER TRUCK', W / 2, 1022, 22, '#fbbf24', 'center', '700');
-    }
+    const next = nextLevel();
+    text(ctx, `LEVEL ${next.n} · ${next.name.toUpperCase()}`, W / 2, 1022, 22, '#fbbf24', 'center', '700');
     button(ctx, START_BTN, '▶  START', '#22c55e', this.modal ? 0 : this.t);
 
     const st = dailyStatus();
@@ -234,20 +233,25 @@ export class TitleStage implements Stage {
     for (let i = 0; i < LEVEL_SLOTS; i++) {
       const c = levelCard(i);
       const lv = LEVELS[i];
+      const open = !!lv && unlocked(lv.n);
       const stars = lv ? levelStars(lv.n) : 0;
-      ctx.fillStyle = lv ? (stars ? '#14532d' : '#78350f') : '#0f172a';
+      ctx.fillStyle = open ? (stars ? '#14532d' : '#78350f') : '#0f172a';
       ctx.beginPath(); ctx.roundRect(c.x, c.y, c.w, c.h, 18); ctx.fill();
-      if (lv && !stars) {
+      if (open && !stars) {
         ctx.strokeStyle = '#fbbf24';
         ctx.lineWidth = 3 + Math.sin(this.t * 5) * 1.5;
         ctx.stroke();
       }
       // Number badge.
-      ctx.fillStyle = lv ? '#f59e0b' : '#334155';
+      ctx.fillStyle = open ? '#f59e0b' : '#334155';
       ctx.beginPath(); ctx.arc(c.x + 34, c.y + 34, 22, 0, Math.PI * 2); ctx.fill();
-      text(ctx, `${i + 1}`, c.x + 34, c.y + 35, 24, lv ? '#1f1300' : '#94a3b8', 'center', '900');
-      if (lv) {
-        icons.truck(ctx, c.x + c.w - 62, c.y + 46, 70, stars ? '#2563eb' : '#9a5b2c');
+      text(ctx, `${i + 1}`, c.x + 34, c.y + 35, 24, open ? '#1f1300' : '#94a3b8', 'center', '900');
+      if (lv && !open) {
+        icons.lock(ctx, c.x + c.w - 62, c.y + 44, 50);
+        text(ctx, lv.name, c.x + 18, c.y + 86, 21, '#94a3b8', 'left', '800');
+        text(ctx, `Finish level ${lv.n - 1} to unlock`, c.x + 18, c.y + 118, 18, '#64748b', 'left', '700');
+      } else if (lv) {
+        icons.truck(ctx, c.x + c.w - 62, c.y + 46, 70, stars ? '#2563eb' : '#9a5b2c', lv.icon);
         text(ctx, lv.name, c.x + 18, c.y + 86, 21, '#f8fafc', 'left', '800');
         for (let k = 0; k < 3; k++) star(ctx, c.x + 32 + k * 36, c.y + 118, 13, k < stars);
         text(ctx, stars ? 'Restored' : 'Play!', c.x + c.w - 18, c.y + 119, 20, stars ? '#86efac' : '#fde68a', 'right', '800');

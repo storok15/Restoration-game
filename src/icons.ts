@@ -121,21 +121,33 @@ export function paintDrop(ctx: CanvasRenderingContext2D, x: number, y: number, s
   });
 }
 
-/** Little monster truck, side view, centred on (x, y). */
-export function truck(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, color: string) {
+/** Little truck, side view, centred on (x, y): a monster truck or a pickup. */
+export function truck(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, color: string, kind: 'monster' | 'pickup' = 'monster') {
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(s / 100, s / 100);
+  const big = kind === 'monster';
+  const wr = big ? 19 : 13, wy = big ? 16 : 12;
   ctx.fillStyle = color;
-  ctx.beginPath(); ctx.roundRect(-46, -14, 92, 22, 5); ctx.fill();
-  ctx.beginPath(); ctx.moveTo(-14, -14); ctx.lineTo(-8, -34); ctx.lineTo(18, -34); ctx.lineTo(28, -14); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = '#bae6fd';
-  ctx.beginPath(); ctx.moveTo(-4, -16); ctx.lineTo(0, -30); ctx.lineTo(15, -30); ctx.lineTo(22, -16); ctx.closePath(); ctx.fill();
+  if (big) {
+    ctx.beginPath(); ctx.roundRect(-46, -14, 92, 22, 5); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(-14, -14); ctx.lineTo(-8, -34); ctx.lineTo(18, -34); ctx.lineTo(28, -14); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#bae6fd';
+    ctx.beginPath(); ctx.moveTo(-4, -16); ctx.lineTo(0, -30); ctx.lineTo(15, -30); ctx.lineTo(22, -16); ctx.closePath(); ctx.fill();
+  } else {
+    // Long low body: bed at the back, cab, then the hood.
+    ctx.beginPath(); ctx.roundRect(-50, -12, 100, 20, 4); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(-8, -12); ctx.lineTo(-8, -32); ctx.lineTo(10, -32); ctx.lineTo(20, -12); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#bae6fd';
+    ctx.beginPath(); ctx.moveTo(-3, -15); ctx.lineTo(-3, -28); ctx.lineTo(8, -28); ctx.lineTo(15, -15); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(-4, -36, 14, 4);
+  }
   for (const wx of [-28, 28]) {
     ctx.fillStyle = '#111827';
-    ctx.beginPath(); ctx.arc(wx, 16, 19, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(wx, wy, wr, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#9ca3af';
-    ctx.beginPath(); ctx.arc(wx, 16, 8, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(wx, wy, wr * 0.42, 0, Math.PI * 2); ctx.fill();
   }
   ctx.restore();
 }

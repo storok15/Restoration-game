@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Game, Hint, Ptr, Stage } from '../game';
 import { extraColors, owns } from '../save';
 import { blastCabinet, blastGun, boothAirbrush, hanger } from '../three/chamber';
-import { BUMPER_IDS, Node, PART_NAMES, PartId, WHEEL_IDS } from '../truck';
+import { Node } from '../truck';
 import { progressBar, text, W } from '../ui';
 import { clamp, damp, dist } from '../util';
 import { frameTruck } from './apart';
@@ -10,12 +10,9 @@ import { COLORS, findSpot, swatchPos } from './scrub';
 
 type BoothJob = 'blast' | 'paint';
 
-const ORDER: PartId[] = ['body', 'chassis', ...BUMPER_IDS, ...WHEEL_IDS];
 /** Booths are built away from the garage bench. */
 const CH = new THREE.Vector3(0, 40, -60);
 const PASS = 0.85;
-/** Start each part with its most interesting face toward the player. */
-const BASE_YAW: Partial<Record<PartId, number>> = { bumperF: -Math.PI / 2, bumperR: Math.PI / 2 };
 const FLIP_BTN = { x: 92, y: 1166 };
 const WINDOW = { x: 14, y: 238, w: 692, h: 750 };
 
@@ -58,6 +55,8 @@ export class BoothStage implements Stage {
   private readonly savedFog: THREE.Fog | THREE.FogExp2 | null;
   private readonly fog: THREE.Fog;
   private box = new THREE.Box3();
+  /** Metal parts, in the order they go through the booth. */
+  private get order() { return this.g.truck.spec.pieces.filter((p) => p.kind === 'metal').map((p) => p.id); }
   private frames = 0;
   private finished = false;
   private colors = [...COLORS, ...extraColors()];
@@ -96,7 +95,7 @@ export class BoothStage implements Stage {
 
   private enter(i: number) {
     this.idx = i;
-    const n = this.g.truck.nodes[ORDER[i]];
+    const n = this.g.truck.nodes[this.order[i]];
     this.cur = n;
     n.group.visible = true;
     n.mesh.geometry.computeBoundingSphere();
@@ -104,7 +103,7 @@ export class BoothStage implements Stage {
     this.s = clamp(this.R / 2.6, 0.42, 0.85);
     this.tool.scale.setScalar(this.s);
     this.table.scale.setScalar(clamp(this.R * 0.5, 0.5, 1.2));
-    this.goalYaw = this.yaw = BASE_YAW[n.id] ?? 0;
+    this.goalYaw = this.yaw = this.g.truck.pieces[n.id].spec.boothYaw ?? 0;
     this.lift = this.R * 3;
     this.praised = false;
     this.g.world.frame(this.R * 2.3, this.R * 2.3, CH, { yaw: 0, pitch: this.viewPitch });
@@ -167,9 +166,9 @@ export class BoothStage implements Stage {
   }
 
   instruction() {
-    if (this.progress >= 0.995) return this.idx < ORDER.length - 1 ? 'Spotless! Tap Next part.' : 'All parts done!';
+    if (this.progress >= 0.995) return this.idx < this.order.length - 1 ? 'Spotless! Tap Next part.' : 'All parts done!';
     if (this.job === 'paint' && this.progress === 0 && this.idx === 0) return 'Pick a color, then airbrush the body';
-    return `${this.cfg.verb} the ${PART_NAMES[this.cur.id]} ${this.cfg.goal}`;
+    return `${this.cfg.verb} the ${this.cur.spec.name} ${this.cfg.goal}`;
   }
 
   private measure() {
@@ -226,7 +225,7 @@ export class BoothStage implements Stage {
     } else if (this.rotating) {
       this.goalYaw += (p.x - this.rotating.x) * 0.012;
       this.viewPitch = clamp(this.viewPitch + (p.y - this.rotating.y) * 0.004, -1.1, 1.1);
-      if (Math.abs(this.goalYaw - (BASE_YAW[this.cur.id] ?? 0)) > 1) this.turnedOnce = true;
+      if (Math.abs(this.goalYaw - (this.g.truck.pieces[this.cur.id].spec.boothYaw ?? 0)) > 1) this.turnedOnce = true;
       this.rotating = p;
     }
   }
@@ -301,14 +300,14 @@ export class BoothStage implements Stage {
 
   hud(ctx: CanvasRenderingContext2D) {
     if (this.job === 'blast') this.windowFrame(ctx);
-    text(ctx, `Part ${this.idx + 1} of ${ORDER.length}: ${Math.floor(this.progress * 100)}%`, 40, 212, 20, '#cbd5e1', 'left', '600');
+    text(ctx, `Part ${this.idx + 1} of ${this.order.length}: ${Math.floor(this.progress * 100)}%`, 40, 212, 20, '#cbd5e1', 'left', '600');
     progressBar(ctx, { x: 360, y: 202, w: 320, h: 20 }, this.progress, this.cfg.bar);
     ctx.fillStyle = 'rgba(255,255,255,0.7)';
     ctx.fillRect(360 + 320 * PASS, 198, 3, 28);
     if (this.job === 'blast') {
       // Parts tracker under the window.
-      const gap = 40, x0 = W / 2 - (gap * (ORDER.length - 1)) / 2;
-      for (let i = 0; i < ORDER.length; i++) {
+      const gap = 40, x0 = W / 2 - (gap * (this.order.length - 1)) / 2;
+      for (let i = 0; i < this.order.length; i++) {
         ctx.fillStyle = i < this.idx ? '#22c55e' : i === this.idx ? '#fbbf24' : 'rgba(255,255,255,0.25)';
         ctx.beginPath(); ctx.arc(x0 + i * gap, 1034, i === this.idx ? 10 : 7, 0, Math.PI * 2); ctx.fill();
       }
@@ -380,12 +379,12 @@ export class BoothStage implements Stage {
 
   next() {
     if (this.progress < PASS) return null;
-    return this.idx < ORDER.length - 1 ? 'Next part ▶' : 'Done ▶';
+    return this.idx < this.order.length - 1 ? 'Next part ▶' : 'Done ▶';
   }
 
   /** Next part in the booth; returns false after the last one so the game moves on. */
   onNext() {
-    if (this.idx >= ORDER.length - 1) return false;
+    if (this.idx >= this.order.length - 1) return false;
     this.nextPart();
     return true;
   }
@@ -394,7 +393,7 @@ export class BoothStage implements Stage {
     this.finished = true;
     const w = this.g.world, t = this.g.truck;
     let done = 0, total = 0;
-    for (const id of ORDER) {
+    for (const id of this.order) {
       const n = t.nodes[id];
       done += n.surf.doneSamples(this.job);
       total += n.surf.sampleCount;

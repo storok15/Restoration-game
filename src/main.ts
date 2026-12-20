@@ -1,6 +1,7 @@
 import { Game, HUD_BOTTOM, HUD_TOP, Ptr } from './game';
 import { World } from './three/world';
-import { loadRestoredTruck } from './save';
+import { Level, levelByNumber, nextLevel } from './levels';
+import { loadRestoredTruck, save } from './save';
 import { RestoredTruck, Truck } from './truck';
 import { H, text, W } from './ui';
 
@@ -64,29 +65,38 @@ function frame(now: number) {
 }
 requestAnimationFrame(frame);
 
-async function newGame(play: boolean) {
+/**
+ * Build a truck and a game around it. With `play` the level starts straight away with a rusty
+ * truck; otherwise this is the start screen, which shows the last truck the player restored.
+ */
+async function newGame(play: Level | null) {
   const old = game;
   game = null;
   frames = 0;
   old?.truck.dispose();
-  const truck = await Truck.load(world, Math.floor(Math.random() * 1e9));
-  // Once level 1 is finished, the start screen shows the truck the player restored.
+  const seed = Math.floor(Math.random() * 1e9);
+  let level = play ?? nextLevel();
+  let truck: Truck | null = null;
   let restored = false;
-  const saved = play ? null : loadRestoredTruck<RestoredTruck>();
-  if (saved) {
-    try { await truck.importRestored(saved); restored = true; } catch { /* corrupt save: show the rusty truck */ }
+  const last = play ? undefined : levelByNumber(save.lastLevel);
+  const saved = last && loadRestoredTruck<RestoredTruck>(last.n);
+  if (last && saved) {
+    const t = await Truck.load(world, last.spec, seed);
+    try { await t.importRestored(saved); truck = t; level = last; restored = true; } catch { t.dispose(); /* corrupt save: show a rusty truck */ }
   }
-  const g = new Game(world, truck, toLogical);
+  truck ??= await Truck.load(world, level.spec, seed);
+  const g = new Game(world, truck, level, toLogical);
   g.truckRestored = restored;
-  g.onRestart = () => { void newGame(true); };
+  g.onRestart = (l) => { void newGame(l); };
   if (play) {
     g.goto(1);
-    g.toast('Found in a barn: a rusty toy truck!');
+    g.toast(play.intro);
   }
   game = g;
   // Exposed for automated play-testing.
-  (window as unknown as { __game: Game }).__game = g;
+  (window as unknown as { __game: Game; __play: (n: number) => void }).__game = g;
+  (window as unknown as { __play: (n: number) => void }).__play = (n) => { void newGame(levelByNumber(n)!); };
 }
 
 // Let the loading text paint before the heavy texture setup.
-setTimeout(() => { void newGame(false); }, 50);
+setTimeout(() => { void newGame(null); }, 50);

@@ -8,12 +8,16 @@ export interface SaveData {
   /** Streak day of the last claim, 0..6. */
   streak: number;
   muted: boolean;
-  /** Best star rating on level 1; 0 until it has been finished. */
-  level1Stars: number;
+  /** Best star rating per level number; missing until it has been finished. */
+  stars: Record<number, number>;
+  /** The level finished most recently: the start screen shows that truck. */
+  lastLevel: number;
+  /** Older saves (level 1 only). */
+  level1Stars?: number;
 }
 
 const KEY = 'restoration-save-v1';
-const DEFAULTS: SaveData = { coins: 100, owned: [], lastClaim: null, streak: -1, muted: false, level1Stars: 0 };
+const DEFAULTS: SaveData = { coins: 100, owned: [], lastClaim: null, streak: -1, muted: false, stars: {}, lastLevel: 0 };
 
 export function localDate(d = new Date()): string {
   const p = (n: number) => String(n).padStart(2, '0');
@@ -23,9 +27,13 @@ export function localDate(d = new Date()): string {
 function load(): SaveData {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return { ...DEFAULTS, ...JSON.parse(raw) };
+    if (raw) {
+      const d: SaveData = { ...DEFAULTS, stars: {}, ...JSON.parse(raw) };
+      if (d.level1Stars) { d.stars[1] = Math.max(d.stars[1] ?? 0, d.level1Stars); d.lastLevel ||= 1; delete d.level1Stars; }
+      return d;
+    }
   } catch { /* storage unavailable: play without saving */ }
-  return { ...DEFAULTS };
+  return { ...DEFAULTS, stars: {} };
 }
 
 export const save: SaveData = load();
@@ -39,15 +47,15 @@ export const owns = (id: string) => save.owned.includes(id);
 // ---------- Restored truck ----------
 // Kept under its own key: the paint job is a few hundred KB of PNG data.
 
-const TRUCK_KEY = 'restoration-truck-l1';
+const truckKey = (level: number) => `restoration-truck-l${level}`;
 
-export function saveRestoredTruck(d: object): boolean {
-  try { localStorage.setItem(TRUCK_KEY, JSON.stringify(d)); return true; } catch { return false; }
+export function saveRestoredTruck(level: number, d: object): boolean {
+  try { localStorage.setItem(truckKey(level), JSON.stringify(d)); return true; } catch { return false; }
 }
 
-export function loadRestoredTruck<T>(): T | null {
+export function loadRestoredTruck<T>(level: number): T | null {
   try {
-    const raw = localStorage.getItem(TRUCK_KEY);
+    const raw = localStorage.getItem(truckKey(level));
     return raw ? (JSON.parse(raw) as T) : null;
   } catch { return null; }
 }

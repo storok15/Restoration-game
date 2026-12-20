@@ -9,6 +9,7 @@ import { TitleStage } from './stages/title';
 import { save } from './save';
 import { World } from './three/world';
 import { Truck } from './truck';
+import type { Level } from './levels';
 import { button, inRect, Rect, text, W } from './ui';
 
 /** A pointer position in HUD logical units (x, y) and client pixels (cx, cy). */
@@ -56,7 +57,7 @@ export class Game {
   /** The truck on screen is one the player already restored (shown on the start screen). */
   truckRestored = false;
   /** Swap in a fresh rusty truck and start the level; set by main. */
-  onRestart: (() => void) | null = null;
+  onRestart: ((level: Level) => void) | null = null;
   time = 0;
   private toastText = '';
   private toastT = 0;
@@ -67,6 +68,7 @@ export class Game {
   constructor(
     readonly world: World,
     readonly truck: Truck,
+    readonly level: Level,
     readonly toLogical: (cx: number, cy: number) => { x: number; y: number },
   ) {
     this.sfx.setMuted(save.muted);
@@ -177,7 +179,7 @@ export class Game {
     }
     ctx.fillStyle = 'rgba(10,14,20,0.82)';
     ctx.fillRect(-2000, -2000, W + 4000, 2000 + HUD_TOP);
-    text(ctx, 'LEVEL 1 · RUSTY MONSTER TRUCK', W / 2, 46, 26, '#fbbf24');
+    text(ctx, `LEVEL ${this.level.n} · ${this.level.name.toUpperCase()}`, W / 2, 46, 26, '#fbbf24');
     const step = this.stage.step;
     if (step >= 0) {
       const gap = 112, x0 = W / 2 - gap * 2.5;

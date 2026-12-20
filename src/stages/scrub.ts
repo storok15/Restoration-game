@@ -2,32 +2,20 @@ import * as THREE from 'three';
 import type { Game, Hint, Job, Ptr, Stage } from '../game';
 import { airbrush, sandblaster, scraper } from '../three/models';
 import { extraColors, owns } from '../save';
-import { Node, OLD_PAINT, PartId, WHEEL_IDS } from '../truck';
+import { Node } from '../truck';
 import { progressBar, text, W } from '../ui';
 import { dist, Vec } from '../util';
 
-interface Place { id: PartId; x: number; y: number; rot?: number }
-
 const Z = 1;
-const ALL: Place[] = [
-  { id: 'body', x: 0, y: 4.3 },
-  { id: 'chassis', x: 0, y: 2.72 },
-  { id: 'bumperF', x: -1.15, y: 1.82, rot: -Math.PI / 2 },
-  { id: 'bumperR', x: 1.15, y: 1.82, rot: Math.PI / 2 },
-  ...WHEEL_IDS.map((id, i) => ({ id, x: -1.8 + i * 1.2, y: 1.0 })),
-];
 
-const CONFIG: Record<Job, { layout: Place[]; frame: [number, number, number]; radius: number; strength: number; label: string; hint: string; bar: string }> = {
+const CONFIG: Record<Job, { radius: number; strength: number; label: string; hint: string; bar: string }> = {
   strip: {
-    layout: [{ id: 'body', x: 0, y: 2.4 }], frame: [5.3, 2.8, 2.4],
     radius: 0.3, strength: 0.35, label: 'Old paint removed', hint: 'Rub the body to scrape off the old paint', bar: '#f87171',
   },
   blast: {
-    layout: ALL, frame: [4.9, 4.9, 2.65],
     radius: 0.26, strength: 0.3, label: 'Rust blasted away', hint: 'Sandblast every part down to bare metal', bar: '#fbbf24',
   },
   paint: {
-    layout: ALL, frame: [4.9, 4.9, 2.65],
     radius: 0.3, strength: 0.3, label: 'Painted', hint: 'Pick a color and airbrush every part', bar: '#60a5fa',
   },
 };
@@ -91,14 +79,14 @@ export class ScrubStage implements Stage {
     const t = g.truck;
     for (const n of Object.values(t.pieces)) n.group.visible = false;
     t.stands.visible = false;
-    this.cfg.layout.forEach((pl, i) => {
+    this.layout.forEach((pl, i) => {
       const n = t.nodes[pl.id];
       n.group.visible = true;
       n.group.rotation.set(0, pl.rot ?? 0, 0);
       if (job === 'strip') n.group.position.set(-6, 6, Z);
       t.placeCenter(pl.id, new THREE.Vector3(pl.x, pl.y, Z), 0.7 + i * 0.06, 0.3);
     });
-    const [fw, fh, fy] = this.cfg.frame;
+    const [fw, fh, fy] = this.g.truck.spec.strip.frame;
     g.world.frame(fw, fh, new THREE.Vector3(0, fy, Z), { yaw: 0, pitch: 0.1 });
     g.world.pitchMin = -1.1;
 
@@ -116,10 +104,15 @@ export class ScrubStage implements Stage {
   }
 
   instruction() {
-    return this.progress >= 0.995 ? 'Perfect! Tap Next.' : this.cfg.hint;
+    if (this.progress >= 0.995) return 'Perfect! Tap Next.';
+    if (this.job !== 'strip') return this.cfg.hint;
+    const names = this.layout.map((p) => this.g.truck.pieces[p.id].spec.name).join(' and ');
+    return `Rub the ${names} to scrape off the old paint`;
   }
 
-  private nodes(): Node[] { return this.cfg.layout.map((p) => this.g.truck.nodes[p.id]); }
+  private get layout() { return this.g.truck.spec.strip.layout; }
+
+  private nodes(): Node[] { return this.layout.map((p) => this.g.truck.nodes[p.id]); }
 
   private measure() {
     let done = 0, total = 0;
@@ -225,7 +218,7 @@ export class ScrubStage implements Stage {
         w.coarse.spawn({
           pos: P.clone().add(new THREE.Vector3(rnd(0.2), rnd(0.2), 0)),
           vel: n.clone().multiplyScalar(1 + Math.random()).add(new THREE.Vector3(rnd(1.5), 0.5 + Math.random(), rnd(0.5))),
-          color: OLD_PAINT, life: 1.4, gravity: 9,
+          color: this.g.truck.spec.oldPaint, life: 1.4, gravity: 9,
         });
       }
     } else {

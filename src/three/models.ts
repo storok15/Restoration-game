@@ -212,6 +212,7 @@ export function bench(): THREE.Group {
   for (const s of [-1, 1] as const) {
     const chest = toolChest('#b3261e', 7.5, s);
     chest.position.set(s * 7.9, -7.4, -3.98);
+    chest.name = s > 0 ? 'chestR' : 'chestL';
     onTop.add(chest);
   }
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 24), new THREE.MeshStandardMaterial({ color: '#77736d', roughness: 0.92 }));

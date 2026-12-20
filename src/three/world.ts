@@ -26,6 +26,7 @@ export class World {
   pitchMax = 0.9;
   private benchTop: THREE.Object3D;
   private pegTools: THREE.Object3D;
+  private chests: THREE.Object3D[];
   private fitW = 7;
   private fitH = 5;
 
@@ -59,6 +60,7 @@ export class World {
     const b = bench();
     this.benchTop = b.getObjectByName('benchTop')!;
     this.pegTools = b.getObjectByName('pegTools')!;
+    this.chests = [b.getObjectByName('chestL')!, b.getObjectByName('chestR')!];
     this.scene.add(b);
     this.scene.add(this.fine.points, this.coarse.points);
   }
@@ -113,6 +115,9 @@ export class World {
     this.benchTop.visible = this.camera.position.y > 0.05;
     // Seen from behind the pegboard the tools would float in the air.
     this.pegTools.visible = this.camera.position.z > -3.9;
+    // Looking from either end of the bench, the tool chest there would block the view.
+    this.chests[0].visible = this.camera.position.x > -6.6;
+    this.chests[1].visible = this.camera.position.x < 6.6;
     this.fine.update(dt);
     this.coarse.update(dt);
   }
