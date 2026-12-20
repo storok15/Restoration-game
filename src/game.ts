@@ -1,16 +1,18 @@
 import * as THREE from 'three';
-import { Sfx } from './audio';
+import { sfx } from './audio';
+import * as icons from './icons';
 import { DisassembleStage, RebuildStage } from './stages/apart';
 import { RevealStage } from './stages/bookends';
 import { BoothStage } from './stages/booth';
 import { ScrubStage } from './stages/scrub';
 import { TireStage } from './stages/tires';
 import { TitleStage } from './stages/title';
-import { save } from './save';
+import { persist, save } from './save';
 import { World } from './three/world';
 import { Truck } from './truck';
 import type { Level } from './levels';
 import { button, inRect, Rect, text, W } from './ui';
+import { dist } from './util';
 
 /** A pointer position in HUD logical units (x, y) and client pixels (cx, cy). */
 export interface Ptr { x: number; y: number; cx: number; cy: number }
@@ -46,10 +48,14 @@ export const HUD_TOP = 232;
 export const HUD_BOTTOM = 1000;
 export const NEXT_BTN: Rect = { x: 190, y: 1118, w: 340, h: 96 };
 export const HINT_BTN = { x: 668, y: 46, r: 30 };
+export const OPT_BTN = { x: 52, y: 46, r: 30 };
+const MENU: Rect = { x: 20, y: 90, w: 430, h: 0 };
+const ROW_H = 86;
+type Menu = null | 'open' | 'confirm';
 
 export class Game {
 
-  readonly sfx = new Sfx();
+  readonly sfx = sfx;
   stage!: Stage;
   stageIndex = 0;
   scores: Record<Job, number> = { strip: 0, blast: 0, paint: 0 };
@@ -64,6 +70,10 @@ export class Game {
   private hintAt: THREE.Vector3 | null = null;
   private hintT = 0;
   private orbiting: Ptr | null = null;
+  /** The options dropdown (sound, music, exit); the stage is paused while it is open. */
+  private menu: Menu = null;
+  /** Go back to the start screen; set by main. */
+  onExit: (() => void) | null = null;
 
   constructor(
     readonly world: World,
@@ -72,6 +82,7 @@ export class Game {
     readonly toLogical: (cx: number, cy: number) => { x: number; y: number },
   ) {
     this.sfx.setMuted(save.muted);
+    this.sfx.setMusicMuted(save.musicMuted);
     this.goto(0);
   }
 
@@ -111,8 +122,64 @@ export class Game {
     return this.toLogical(c.x, c.y);
   }
 
+  /** Rows of the options dropdown; Exit only shows inside a level. */
+  private menuRows(): ('sound' | 'music' | 'exit')[] {
+    return this.stageIndex > 0 ? ['sound', 'music', 'exit'] : ['sound', 'music'];
+  }
+
+  private menuRect(): Rect {
+    const rows = this.menu === 'confirm' ? 3 : this.menuRows().length;
+    return { ...MENU, h: rows * ROW_H + 16 };
+  }
+
+  private confirmBtns() {
+    const r = this.menuRect();
+    const y = r.y + 8 + ROW_H * 2 + 6, w = (r.w - 48) / 2;
+    return { stay: { x: r.x + 16, y, w, h: ROW_H - 18 }, leave: { x: r.x + 32 + w, y, w, h: ROW_H - 18 } };
+  }
+
+  private downMenu(p: Ptr) {
+    const r = this.menuRect();
+    if (dist(p, OPT_BTN) < OPT_BTN.r + 12 || !inRect(p, r)) { this.menu = null; this.sfx.pick(); return; }
+    if (this.menu === 'confirm') {
+      const b = this.confirmBtns();
+      if (inRect(p, b.stay)) { this.menu = 'open'; this.sfx.pick(); }
+      else if (inRect(p, b.leave)) { this.menu = null; this.sfx.clunk(); this.exit(); }
+      return;
+    }
+    const row = this.menuRows()[Math.floor((p.y - r.y - 8) / ROW_H)];
+    if (row === 'sound') {
+      save.muted = !save.muted;
+      this.sfx.setMuted(save.muted);
+      this.sfx.pick();
+    } else if (row === 'music') {
+      save.musicMuted = !save.musicMuted;
+      this.sfx.setMusicMuted(save.musicMuted);
+      this.sfx.pick();
+    } else if (row === 'exit') {
+      this.sfx.pick();
+      // The level is already won on the reveal screen, so there is nothing to lose.
+      if (this.stage instanceof RevealStage) { this.menu = null; this.stage.finish(); this.stage.onNext(); }
+      else this.menu = 'confirm';
+    }
+    persist();
+  }
+
+  private exit() {
+    this.sfx.hiss(null);
+    if (this.onExit) this.onExit(); else this.goto(0);
+  }
+
   down(p: Ptr) {
     this.sfx.unlock();
+    if (this.menu) { this.downMenu(p); return; }
+    if (dist(p, OPT_BTN) < OPT_BTN.r + 12) {
+      this.menu = 'open';
+      this.orbiting = null;
+      this.sfx.hiss(null);
+      this.sfx.pick();
+      return;
+    }
     if (!this.stage.fullHud && this.stage.hint && Math.hypot(p.x - HINT_BTN.x, p.y - HINT_BTN.y) < HINT_BTN.r + 12) {
       this.showHint();
       return;
@@ -128,6 +195,7 @@ export class Game {
   }
 
   move(p: Ptr) {
+    if (this.menu) return;
     if (this.orbiting) {
       this.world.orbit(p.x - this.orbiting.x, p.y - this.orbiting.y);
       this.orbiting = p;
@@ -135,6 +203,7 @@ export class Game {
   }
 
   up(p: Ptr) {
+    if (this.menu) return;
     if (this.orbiting) { this.orbiting = null; return; }
     this.stage.up(p);
   }
@@ -143,7 +212,7 @@ export class Game {
     this.time += dt;
     this.toastT = Math.max(0, this.toastT - dt);
     this.hintT = Math.max(0, this.hintT - dt);
-    this.stage.update(dt);
+    if (!this.menu) this.stage.update(dt);
     this.world.update(dt);
     this.truck.refresh(dt);
   }
@@ -174,6 +243,7 @@ export class Game {
   hud(ctx: CanvasRenderingContext2D) {
     if (this.stage.fullHud) {
       this.stage.hud?.(ctx);
+      this.drawOptions(ctx);
       this.drawToast(ctx);
       return;
     }
@@ -211,7 +281,86 @@ export class Game {
     if (label) button(ctx, NEXT_BTN, label, '#f59e0b', this.time);
     if (this.stage.hint) this.drawHintButton(ctx);
     if (this.hintT > 0 && this.hintAt) this.drawHintMarker(ctx, this.hintAt);
+    this.drawOptions(ctx);
     this.drawToast(ctx);
+  }
+
+  private drawOptions(ctx: CanvasRenderingContext2D) {
+    const { x, y, r } = OPT_BTN;
+    ctx.fillStyle = this.menu ? '#f59e0b' : 'rgba(15,23,42,0.8)';
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = this.menu ? '#fde68a' : 'rgba(251,191,36,0.6)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    icons.gear(ctx, x, y, 38, this.menu ? '#1f1300' : '#e2e8f0');
+    if (!this.menu) return;
+
+    // Dim the game behind the dropdown.
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.fillRect(-2000, OPT_BTN.y + OPT_BTN.r + 8, W + 4000, 6000);
+    const m = this.menuRect();
+    ctx.fillStyle = 'rgba(0,0,0,0.4)';
+    ctx.beginPath(); ctx.roundRect(m.x, m.y + 6, m.w, m.h, 22); ctx.fill();
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath(); ctx.roundRect(m.x, m.y, m.w, m.h, 22); ctx.fill();
+    ctx.strokeStyle = 'rgba(251,191,36,0.6)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    // Little pointer up to the cog.
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath(); ctx.moveTo(x - 12, m.y + 2); ctx.lineTo(x, m.y - 12); ctx.lineTo(x + 12, m.y + 2); ctx.fill();
+
+    const rowY = (i: number) => m.y + 8 + i * ROW_H + ROW_H / 2;
+    if (this.menu === 'confirm') {
+      text(ctx, 'Leave this level?', m.x + 26, rowY(0), 30, '#f8fafc', 'left', '800');
+      text(ctx, 'Your progress on this truck', m.x + 26, rowY(1) - 16, 22, 'rgba(255,255,255,0.7)', 'left', '600');
+      text(ctx, 'will not be saved.', m.x + 26, rowY(1) + 16, 22, 'rgba(255,255,255,0.7)', 'left', '600');
+      const b = this.confirmBtns();
+      for (const [rect, label, color] of [[b.stay, 'Stay', '#334155'], [b.leave, 'Leave', '#dc2626']] as const) {
+        ctx.fillStyle = color;
+        ctx.beginPath(); ctx.roundRect(rect.x, rect.y, rect.w, rect.h, 16); ctx.fill();
+        text(ctx, label, rect.x + rect.w / 2, rect.y + rect.h / 2 + 1, 28, '#fff', 'center', '800');
+      }
+      return;
+    }
+    this.menuRows().forEach((row, i) => {
+      const cy = rowY(i);
+      if (i > 0) { ctx.fillStyle = 'rgba(255,255,255,0.1)'; ctx.fillRect(m.x + 18, cy - ROW_H / 2, m.w - 36, 2); }
+      if (row === 'exit') {
+        ctx.strokeStyle = '#f87171';
+        ctx.lineWidth = 5;
+        ctx.lineCap = 'round';
+        // Door with an arrow leaving it.
+        ctx.strokeRect(m.x + 30, cy - 18, 22, 36);
+        ctx.beginPath(); ctx.moveTo(m.x + 46, cy); ctx.lineTo(m.x + 74, cy); ctx.moveTo(m.x + 64, cy - 10); ctx.lineTo(m.x + 74, cy); ctx.lineTo(m.x + 64, cy + 10); ctx.stroke();
+        text(ctx, 'Exit to main menu', m.x + 96, cy + 1, 28, '#fca5a5', 'left', '800');
+        return;
+      }
+      const on = row === 'sound' ? !save.muted : !save.musicMuted;
+      if (row === 'sound') icons.speaker(ctx, m.x + 52, cy, 44, !on);
+      else this.drawNote(ctx, m.x + 52, cy, on);
+      text(ctx, row === 'sound' ? 'Sound effects' : 'Music', m.x + 96, cy + 1, 28, '#f8fafc', 'left', '800');
+      // On/off switch.
+      const sx = m.x + m.w - 110, sw = 84, sh = 44;
+      ctx.fillStyle = on ? '#22c55e' : '#475569';
+      ctx.beginPath(); ctx.roundRect(sx, cy - sh / 2, sw, sh, sh / 2); ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.beginPath(); ctx.arc(on ? sx + sw - sh / 2 : sx + sh / 2, cy, sh / 2 - 5, 0, Math.PI * 2); ctx.fill();
+    });
+  }
+
+  private drawNote(ctx: CanvasRenderingContext2D, x: number, y: number, on: boolean) {
+    ctx.save();
+    ctx.fillStyle = ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.ellipse(x - 8, y + 12, 9, 7, -0.4, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(x, y + 10); ctx.lineTo(x, y - 18); ctx.lineTo(x + 14, y - 10); ctx.stroke();
+    if (!on) {
+      ctx.strokeStyle = '#f87171';
+      ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(x - 20, y - 20); ctx.lineTo(x + 20, y + 22); ctx.stroke();
+    }
+    ctx.restore();
   }
 
   private drawHintButton(ctx: CanvasRenderingContext2D) {
@@ -252,7 +401,7 @@ export class Game {
   }
 
   private drawToast(ctx: CanvasRenderingContext2D) {
-    if (this.toastT > 0) {
+    if (this.toastT > 0 && !this.menu) {
       ctx.globalAlpha = Math.min(1, this.toastT * 3);
       ctx.font = '700 26px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
       const tw = Math.min(700, Math.max(500, ctx.measureText(this.toastText).width + 60));

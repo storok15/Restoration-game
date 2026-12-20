@@ -88,6 +88,7 @@ async function newGame(play: Level | null) {
   const g = new Game(world, truck, level, toLogical);
   g.truckRestored = restored;
   g.onRestart = (l) => { void newGame(l); };
+  g.onExit = () => { void newGame(null); };
   if (play) {
     g.goto(1);
     g.toast(play.intro);

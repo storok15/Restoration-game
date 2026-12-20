@@ -7,7 +7,9 @@ export interface SaveData {
   lastClaim: string | null;
   /** Streak day of the last claim, 0..6. */
   streak: number;
+  /** Sound effects off. */
   muted: boolean;
+  musicMuted: boolean;
   /** Best star rating per level number; missing until it has been finished. */
   stars: Record<number, number>;
   /** The level finished most recently: the start screen shows that truck. */
@@ -17,7 +19,7 @@ export interface SaveData {
 }
 
 const KEY = 'restoration-save-v1';
-const DEFAULTS: SaveData = { coins: 100, owned: [], lastClaim: null, streak: -1, muted: false, stars: {}, lastLevel: 0 };
+const DEFAULTS: SaveData = { coins: 100, owned: [], lastClaim: null, streak: -1, muted: false, musicMuted: false, stars: {}, lastLevel: 0 };
 
 export function localDate(d = new Date()): string {
   const p = (n: number) => String(n).padStart(2, '0');

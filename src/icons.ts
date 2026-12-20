@@ -167,3 +167,23 @@ export function lock(ctx: CanvasRenderingContext2D, x: number, y: number, s: num
   ctx.fillRect(-3, 18, 6, 14);
   ctx.restore();
 }
+
+/** Settings cog. */
+export function gear(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, color = '#e2e8f0') {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(s / 100, s / 100);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  const teeth = 8;
+  for (let i = 0; i < teeth * 2; i++) {
+    const a0 = (i / (teeth * 2)) * Math.PI * 2, a1 = ((i + 1) / (teeth * 2)) * Math.PI * 2;
+    const r = i % 2 ? 36 : 48;
+    ctx.arc(0, 0, r, a0, a1);
+  }
+  ctx.closePath();
+  ctx.moveTo(18, 0);
+  ctx.arc(0, 0, 18, 0, Math.PI * 2, true);
+  ctx.fill('evenodd');
+  ctx.restore();
+}

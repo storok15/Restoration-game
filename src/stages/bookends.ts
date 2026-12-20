@@ -45,7 +45,7 @@ export class RevealStage implements Stage {
   update(dt: number) {
     this.t += dt;
     // Keep the paint job so the start screen can show this truck (after the first frames, to avoid a hitch).
-    if (!this.saved && this.t > 0.5) { this.saved = true; saveRestoredTruck(this.g.level.n, this.g.truck.exportRestored()); }
+    if (this.t > 0.5) this.finish();
     if (!this.coinSound && this.t > 1.6) { this.coinSound = true; this.g.sfx.coin(); }
     this.g.truck.root.rotation.y += dt * 0.4;
     this.g.truck.stands.rotation.y = this.g.truck.root.rotation.y;
@@ -88,6 +88,13 @@ export class RevealStage implements Stage {
       text(ctx, `+${this.coins} coins`, W / 2 - 48, 1083, 26, '#fde68a', 'left', '800');
       ctx.restore();
     }
+  }
+
+  /** Save the paint job (also called when leaving early from the options menu). */
+  finish() {
+    if (this.saved) return;
+    this.saved = true;
+    saveRestoredTruck(this.g.level.n, this.g.truck.exportRestored());
   }
 
   hint() { return { text: 'Tap Back to start to restore it again' }; }

@@ -1,6 +1,6 @@
 import type { Game, Ptr, Stage } from '../game';
 import * as icons from '../icons';
-import { buy, claimDaily, DAILY_REWARDS, dailyStatus, owns, persist, save, SHOP, ShopItem } from '../save';
+import { buy, claimDaily, DAILY_REWARDS, dailyStatus, owns, save, SHOP, ShopItem } from '../save';
 import { button, inRect, Rect, star, text, W } from '../ui';
 import { dist, Vec } from '../util';
 import { Level, LEVEL_SLOTS, LEVELS, levelStars, nextLevel, totalStars, unlocked } from '../levels';
@@ -12,7 +12,6 @@ const START_BTN: Rect = { x: 200, y: 1062, w: 320, h: 112 };
 const DAILY_BTN: Vec = { x: 104, y: 1118 };
 const SHOP_BTN: Vec = { x: 616, y: 1118 };
 const ICON_R = 64;
-const SOUND_BTN: Vec = { x: 64, y: 60 };
 const COIN_PILL: Rect = { x: 500, y: 32, w: 196, h: 58 };
 const LEVELS_PILL: Rect = { x: 116, y: 32, w: 236, h: 58 };
 
@@ -27,7 +26,7 @@ const priceBtn = (i: number): Rect => ({ x: 492, y: SHOP_ROW0 + i * SHOP_ROW_H +
 /** One coin flying from where it was earned to the coin counter. */
 interface FlyCoin { from: Vec; t: number; value: number }
 
-/** The start screen: logo, Start, daily login reward, shop, coin balance and a sound toggle. */
+/** The start screen: logo, Start, daily login reward, shop, coin balance (the options cog is drawn by Game). */
 export class TitleStage implements Stage {
   step = -1;
   fullHud = true;
@@ -67,13 +66,6 @@ export class TitleStage implements Stage {
     if (inRect(p, LEVELS_PILL)) { this.open('levels'); return true; }
     if (dist(p, DAILY_BTN) < ICON_R + 10) { this.open('daily'); return true; }
     if (dist(p, SHOP_BTN) < ICON_R + 10) { this.open('shop'); return true; }
-    if (dist(p, SOUND_BTN) < 40) {
-      save.muted = !save.muted;
-      persist();
-      this.g.sfx.setMuted(save.muted);
-      this.g.sfx.pick();
-      return true;
-    }
     return false;
   }
 
@@ -198,10 +190,6 @@ export class TitleStage implements Stage {
   }
 
   private topBar(ctx: CanvasRenderingContext2D) {
-    ctx.fillStyle = 'rgba(15,23,42,0.75)';
-    ctx.beginPath(); ctx.arc(SOUND_BTN.x, SOUND_BTN.y, 34, 0, Math.PI * 2); ctx.fill();
-    icons.speaker(ctx, SOUND_BTN.x - 4, SOUND_BTN.y, 44, save.muted);
-
     const r = COIN_PILL;
     ctx.fillStyle = 'rgba(15,23,42,0.8)';
     ctx.beginPath(); ctx.roundRect(r.x, r.y, r.w, r.h, r.h / 2); ctx.fill();
