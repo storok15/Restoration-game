@@ -1,0 +1,169 @@
+// Hand-drawn canvas icons for the menus (no image files).
+
+export function coin(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
+  ctx.save();
+  ctx.fillStyle = '#b45309';
+  ctx.beginPath(); ctx.arc(x, y + r * 0.12, r, 0, Math.PI * 2); ctx.fill();
+  const g = ctx.createLinearGradient(x - r, y - r, x + r, y + r);
+  g.addColorStop(0, '#fde68a');
+  g.addColorStop(1, '#f59e0b');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#d97706';
+  ctx.lineWidth = r * 0.14;
+  ctx.beginPath(); ctx.arc(x, y, r * 0.7, 0, Math.PI * 2); ctx.stroke();
+  // Wrench-like bolt mark in the middle.
+  ctx.fillStyle = '#b45309';
+  ctx.beginPath();
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
+    ctx.lineTo(x + Math.cos(a) * r * 0.36, y + Math.sin(a) * r * 0.36);
+  }
+  ctx.fill();
+  ctx.restore();
+}
+
+export function gift(ctx: CanvasRenderingContext2D, x: number, y: number, s: number) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(s / 100, s / 100);
+  // Bow.
+  ctx.fillStyle = '#facc15';
+  for (const d of [-1, 1]) {
+    ctx.beginPath();
+    ctx.ellipse(d * 16, -38, 18, 11, d * 0.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Box and lid.
+  ctx.fillStyle = '#dc2626';
+  ctx.beginPath(); ctx.roundRect(-34, -18, 68, 52, 6); ctx.fill();
+  ctx.fillStyle = '#ef4444';
+  ctx.beginPath(); ctx.roundRect(-40, -32, 80, 18, 5); ctx.fill();
+  // Ribbon.
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(-7, -32, 14, 66);
+  ctx.fillStyle = 'rgba(255,255,255,0.25)';
+  ctx.fillRect(-34, -14, 68, 6);
+  ctx.restore();
+}
+
+export function shop(ctx: CanvasRenderingContext2D, x: number, y: number, s: number) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(s / 100, s / 100);
+  // Building.
+  ctx.fillStyle = '#e2e8f0';
+  ctx.beginPath(); ctx.roundRect(-36, -12, 72, 48, 4); ctx.fill();
+  ctx.fillStyle = '#1e3a8a';
+  ctx.beginPath(); ctx.roundRect(-26, 0, 22, 36, 3); ctx.fill();
+  ctx.fillStyle = '#7dd3fc';
+  ctx.beginPath(); ctx.roundRect(4, 0, 24, 20, 3); ctx.fill();
+  // Striped scalloped awning.
+  const n = 5, w = 84 / n;
+  for (let i = 0; i < n; i++) {
+    ctx.fillStyle = i % 2 ? '#f8fafc' : '#16a34a';
+    ctx.beginPath();
+    ctx.moveTo(-42 + i * w, -38);
+    ctx.lineTo(-42 + (i + 1) * w, -38);
+    ctx.lineTo(-42 + (i + 1) * w, -18);
+    ctx.arc(-42 + (i + 0.5) * w, -18, w / 2, 0, Math.PI);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+export function speaker(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, muted: boolean) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(s / 100, s / 100);
+  ctx.fillStyle = '#e2e8f0';
+  ctx.beginPath();
+  ctx.moveTo(-30, -12); ctx.lineTo(-12, -12); ctx.lineTo(8, -30); ctx.lineTo(8, 30); ctx.lineTo(-12, 12); ctx.lineTo(-30, 12);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 7;
+  ctx.lineCap = 'round';
+  if (muted) {
+    ctx.strokeStyle = '#f87171';
+    ctx.beginPath(); ctx.moveTo(18, -14); ctx.lineTo(42, 14); ctx.moveTo(42, -14); ctx.lineTo(18, 14); ctx.stroke();
+  } else {
+    for (const r of [16, 30]) { ctx.beginPath(); ctx.arc(10, 0, r, -0.8, 0.8); ctx.stroke(); }
+  }
+  ctx.restore();
+}
+
+export function wrench(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, color = '#cbd5e1', bg = '#1e293b') {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(-Math.PI / 4);
+  ctx.scale(s / 100, s / 100);
+  ctx.fillStyle = color;
+  ctx.beginPath(); ctx.roundRect(-8, -10, 16, 60, 8); ctx.fill();
+  ctx.beginPath(); ctx.arc(0, -24, 22, 0, Math.PI * 2); ctx.fill();
+  // Jaw opening, painted in the background color.
+  ctx.fillStyle = bg;
+  ctx.beginPath(); ctx.roundRect(-9, -52, 18, 30, 3); ctx.fill();
+  ctx.restore();
+}
+
+export function paintDrop(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, colors: string[]) {
+  const n = colors.length;
+  colors.forEach((c, i) => {
+    const a = n === 1 ? 0 : (i / n) * Math.PI * 2;
+    const cx = x + (n === 1 ? 0 : Math.cos(a) * s * 0.22), cy = y + (n === 1 ? 0 : Math.sin(a) * s * 0.22);
+    ctx.fillStyle = c;
+    ctx.beginPath(); ctx.arc(cx, cy, n === 1 ? s * 0.4 : s * 0.24, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  });
+}
+
+/** Little truck, side view, centred on (x, y): a monster truck or a pickup. */
+export function truck(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, color: string, kind: 'monster' | 'pickup' = 'monster') {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(s / 100, s / 100);
+  const big = kind === 'monster';
+  const wr = big ? 19 : 13, wy = big ? 16 : 12;
+  ctx.fillStyle = color;
+  if (big) {
+    ctx.beginPath(); ctx.roundRect(-46, -14, 92, 22, 5); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(-14, -14); ctx.lineTo(-8, -34); ctx.lineTo(18, -34); ctx.lineTo(28, -14); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#bae6fd';
+    ctx.beginPath(); ctx.moveTo(-4, -16); ctx.lineTo(0, -30); ctx.lineTo(15, -30); ctx.lineTo(22, -16); ctx.closePath(); ctx.fill();
+  } else {
+    // Long low body: bed at the back, cab, then the hood.
+    ctx.beginPath(); ctx.roundRect(-50, -12, 100, 20, 4); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(-8, -12); ctx.lineTo(-8, -32); ctx.lineTo(10, -32); ctx.lineTo(20, -12); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#bae6fd';
+    ctx.beginPath(); ctx.moveTo(-3, -15); ctx.lineTo(-3, -28); ctx.lineTo(8, -28); ctx.lineTo(15, -15); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(-4, -36, 14, 4);
+  }
+  for (const wx of [-28, 28]) {
+    ctx.fillStyle = '#111827';
+    ctx.beginPath(); ctx.arc(wx, wy, wr, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#9ca3af';
+    ctx.beginPath(); ctx.arc(wx, wy, wr * 0.42, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
+
+/** Padlock centred on (x, y). */
+export function lock(ctx: CanvasRenderingContext2D, x: number, y: number, s: number) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(s / 100, s / 100);
+  ctx.strokeStyle = '#94a3b8';
+  ctx.lineWidth = 10;
+  ctx.beginPath(); ctx.arc(0, -10, 20, Math.PI, 0); ctx.lineTo(20, 4); ctx.moveTo(-20, 4); ctx.lineTo(-20, -10); ctx.stroke();
+  ctx.fillStyle = '#64748b';
+  ctx.beginPath(); ctx.roundRect(-30, 0, 60, 44, 8); ctx.fill();
+  ctx.fillStyle = '#1e293b';
+  ctx.beginPath(); ctx.arc(0, 18, 7, 0, Math.PI * 2); ctx.fill();
+  ctx.fillRect(-3, 18, 6, 14);
+  ctx.restore();
+}
