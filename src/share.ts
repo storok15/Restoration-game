@@ -112,6 +112,16 @@ export async function sharePicture(card: HTMLCanvasElement, fileName: string): P
       // Not allowed here (an embedded page, say): fall back to a download.
     }
   }
+  // Inside a Claude preview page, files are saved through the page's downloads capability.
+  const host = (window as unknown as { claude?: { use(n: string): Promise<{ save(r: { filename: string; data: Blob }): Promise<unknown> } | null> } }).claude;
+  if (host?.use) {
+    const dl = await host.use('downloads').catch(() => null);
+    if (dl) {
+      try { await dl.save({ filename: fileName, data: blob }); return 'saved'; } catch (e) {
+        return (e as { code?: string }).code === 'declined' ? 'cancelled' : 'failed';
+      }
+    }
+  }
   try {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
