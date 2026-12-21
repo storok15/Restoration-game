@@ -476,6 +476,14 @@ export class Truck {
     await Promise.all(Object.entries(this.nodes).map(([id, n]) => (d[id] ? n.surf.importLayers(d[id]) : undefined)));
     this.setTrimClean(true);
     this.setScrewsShiny(true);
+    // A restored truck has all its lamps working.
+    for (const l of this.lamps) { l.broken = false; l.mesh.material = this.lampMat!; }
+  }
+
+  /** Show the truck on its own under `parent` (a trophy shelf): no dish, turntable or tools. */
+  mountForDisplay(parent: THREE.Object3D) {
+    for (const o of [this.bench, this.dish, this.turntable, this.driver]) o.removeFromParent();
+    parent.add(this.root);
   }
 
   /** Take this truck out of the scene (before building a fresh rusty one). */

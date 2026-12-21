@@ -55,6 +55,14 @@ export function saveRestoredTruck(level: number, d: object): boolean {
   try { localStorage.setItem(truckKey(level), JSON.stringify(d)); return true; } catch { return false; }
 }
 
+/** Changes whenever the saved restored truck for a level changes (null if none). */
+export function restoredTruckKey(level: number): string | null {
+  try {
+    const raw = localStorage.getItem(truckKey(level));
+    return raw ? `${raw.length}:${raw.slice(-64)}` : null;
+  } catch { return null; }
+}
+
 export function loadRestoredTruck<T>(level: number): T | null {
   try {
     const raw = localStorage.getItem(truckKey(level));

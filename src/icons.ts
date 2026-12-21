@@ -187,3 +187,26 @@ export function gear(ctx: CanvasRenderingContext2D, x: number, y: number, s: num
   ctx.fill('evenodd');
   ctx.restore();
 }
+
+/** Gold trophy cup. */
+export function trophy(ctx: CanvasRenderingContext2D, x: number, y: number, s: number) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(s / 100, s / 100);
+  const g = ctx.createLinearGradient(-30, -40, 30, 30);
+  g.addColorStop(0, '#fde68a');
+  g.addColorStop(1, '#d97706');
+  ctx.strokeStyle = '#d97706';
+  ctx.lineWidth = 8;
+  // Handles.
+  for (const k of [-1, 1]) { ctx.beginPath(); ctx.arc(k * 30, -18, 14, k < 0 ? Math.PI * 0.5 : -Math.PI * 0.5, k < 0 ? Math.PI * 1.5 : Math.PI * 0.5, k > 0); ctx.stroke(); }
+  ctx.fillStyle = g;
+  // Cup.
+  ctx.beginPath(); ctx.moveTo(-32, -38); ctx.lineTo(32, -38); ctx.quadraticCurveTo(30, 6, 0, 10); ctx.quadraticCurveTo(-30, 6, -32, -38); ctx.fill();
+  // Stem and base.
+  ctx.fillRect(-6, 8, 12, 16);
+  ctx.beginPath(); ctx.roundRect(-24, 22, 48, 12, 4); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.45)';
+  ctx.beginPath(); ctx.ellipse(-14, -22, 5, 11, 0.2, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}

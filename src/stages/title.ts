@@ -5,6 +5,7 @@ import { button, inRect, Rect, star, text, W } from '../ui';
 import { dist, Vec } from '../util';
 import { Level, LEVEL_SLOTS, LEVELS, levelStars, nextLevel, totalStars, unlocked } from '../levels';
 import { frameTruck } from './apart';
+import { TrophyStage } from './trophies';
 
 type Modal = 'daily' | 'shop' | 'levels' | null;
 
@@ -13,7 +14,8 @@ const DAILY_BTN: Vec = { x: 104, y: 1118 };
 const SHOP_BTN: Vec = { x: 616, y: 1118 };
 const ICON_R = 64;
 const COIN_PILL: Rect = { x: 500, y: 32, w: 196, h: 58 };
-const LEVELS_PILL: Rect = { x: 116, y: 32, w: 236, h: 58 };
+const LEVELS_PILL: Rect = { x: 94, y: 32, w: 206, h: 58 };
+const TROPHY_PILL: Rect = { x: 308, y: 32, w: 184, h: 58 };
 
 const DAILY_PANEL: Rect = { x: 60, y: 240, w: 600, h: 720 };
 const CLAIM_BTN: Rect = { x: 200, y: 820, w: 320, h: 96 };
@@ -64,6 +66,7 @@ export class TitleStage implements Stage {
     if (this.modal === 'levels') return this.downLevels(p), true;
     if (inRect(p, START_BTN)) { this.start(); return true; }
     if (inRect(p, LEVELS_PILL)) { this.open('levels'); return true; }
+    if (inRect(p, TROPHY_PILL)) { this.g.sfx.pick(); this.g.stage = new TrophyStage(this.g); return true; }
     if (dist(p, DAILY_BTN) < ICON_R + 10) { this.open('daily'); return true; }
     if (dist(p, SHOP_BTN) < ICON_R + 10) { this.open('shop'); return true; }
     return false;
@@ -207,9 +210,17 @@ export class TitleStage implements Stage {
     ctx.strokeStyle = 'rgba(251,191,36,0.5)';
     ctx.lineWidth = 2;
     ctx.stroke();
-    star(ctx, r.x + 30, r.y + r.h / 2, 16, true);
-    text(ctx, 'Levels', r.x + 56, r.y + r.h / 2 + 1, 26, '#f8fafc', 'left', '800');
-    text(ctx, `${totalStars()}/${LEVEL_SLOTS * 3}`, r.x + r.w - 20, r.y + r.h / 2 + 1, 24, '#fde68a', 'right', '800');
+    star(ctx, r.x + 28, r.y + r.h / 2, 15, true);
+    text(ctx, 'Levels', r.x + 48, r.y + r.h / 2 + 1, 23, '#f8fafc', 'left', '800');
+    text(ctx, `${totalStars()}/${LEVEL_SLOTS * 3}`, r.x + r.w - 16, r.y + r.h / 2 + 1, 22, '#fde68a', 'right', '800');
+    const tr = TROPHY_PILL;
+    ctx.fillStyle = 'rgba(15,23,42,0.8)';
+    ctx.beginPath(); ctx.roundRect(tr.x, tr.y, tr.w, tr.h, tr.h / 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(251,191,36,0.5)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    icons.trophy(ctx, tr.x + 30, tr.y + tr.h / 2 + 2, 42);
+    text(ctx, 'Trophies', tr.x + 56, tr.y + tr.h / 2 + 1, 24, '#f8fafc', 'left', '800');
   }
 
   private levelsModal(ctx: CanvasRenderingContext2D) {

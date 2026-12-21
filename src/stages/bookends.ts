@@ -100,6 +100,7 @@ export class RevealStage implements Stage {
   next() { return 'Back to start'; }
   /** Back to the start screen, which now shows this restored truck. */
   onNext() {
+    this.finish();
     const t = this.g.truck;
     t.setTurn(0, 0, true);
     this.g.goto(0);
