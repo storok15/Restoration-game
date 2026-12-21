@@ -5,6 +5,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { Surface3D } from './surface3d';
 import { dish, jackStand, screwdriver, screwMats } from './three/models';
 import { World } from './three/world';
+import { damp } from './util';
 
 /** Saved surface layers of a restored truck, by part id. */
 export type RestoredTruck = Record<string, [string, string]>;
@@ -102,11 +103,23 @@ export interface Screw {
   progress: number;
   spin: number;
   dishSpot: THREE.Vector3;
+  /** The piece it screws into: that piece can't come off while the screw is in. */
+  mate?: string;
 }
 
 export const DISH_POS = new THREE.Vector3(2.65, 0, 2.55);
 const BACK_OUT = 0.24;
 
+/** How far the truck can be tipped: toward the camera to see underneath (+), or to see the roof (-). */
+export const TILT_MAX = 1.85;
+const TILT_MIN = -0.45;
+/** Tilt that shows the underside well. */
+export const TILT_UNDER = 1.6;
+/** The truck is lifted this much per radian of tilt so it clears the stands. */
+const LIFT = 0.55;
+
+const turntableMat = new THREE.MeshStandardMaterial({ color: '#3a3f47', roughness: 0.45, metalness: 0.7 });
+const turntableRingMat = new THREE.MeshStandardMaterial({ color: '#9aa3ad', roughness: 0.3, metalness: 0.9 });
 const brokenLampMat = new THREE.MeshStandardMaterial({ color: '#2b2a28', roughness: 0.85, metalness: 0.1 });
 const holeMat = new THREE.MeshStandardMaterial({ color: '#050505', roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
 const holeRimMat = new THREE.MeshStandardMaterial({ color: '#2a2622', roughness: 0.7, metalness: 0.4, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
@@ -140,7 +153,14 @@ export class Truck {
   readonly movable: string[];
   readonly wheelIds: string[];
   readonly frameId: string;
+  /** The assembled truck. It turns on the stands about `pivot` (see spin). */
   readonly root = new THREE.Group();
+  /** Parts lying on the bench (they stay put when the truck turns). */
+  readonly bench = new THREE.Group();
+  /** Where the player wants the truck turned: yaw spins it, tilt tips it toward the camera. */
+  readonly turnGoal = { yaw: 0, tilt: 0 };
+  private turnNow = { yaw: 0, tilt: 0 };
+  private pivot = new THREE.Vector3();
   readonly driver = screwdriver();
   readonly stands = new THREE.Group();
   private trim: { mat: THREE.MeshStandardMaterial; color: THREE.Color; rough: number }[] = [];
@@ -154,7 +174,7 @@ export class Truck {
   }
 
   private constructor(readonly world: World, readonly spec: TruckSpec, scene: THREE.Object3D, seed: number) {
-    world.scene.add(this.root);
+    world.scene.add(this.root, this.bench);
     scene.traverse((o) => {
       if (o instanceof THREE.Mesh) { o.castShadow = true; o.receiveShadow = true; }
     });
@@ -216,6 +236,16 @@ export class Truck {
       s.scale.y = spec.stands.height / 1.48;
       this.stands.add(s);
     }
+    // Turntable under the stands, so it is clear the truck spins on the bench.
+    this.pivot = new THREE.Box3().setFromObject(this.root).getCenter(new THREE.Vector3());
+    const reach = Math.max(...spec.stands.at.map(([x, z]) => Math.hypot(x - this.pivot.x, z - this.pivot.z))) + 0.45;
+    const plate = new THREE.Mesh(new THREE.CylinderGeometry(reach, reach + 0.04, 0.05, 48), turntableMat);
+    plate.position.set(this.pivot.x, 0.025, this.pivot.z);
+    plate.receiveShadow = true;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(reach * 0.7, 0.025, 6, 48), turntableRingMat);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(this.pivot.x, 0.052, this.pivot.z);
+    this.stands.add(plate, ring);
     world.scene.add(this.stands);
 
     this.driver.visible = false;
@@ -273,7 +303,7 @@ export class Truck {
       o.material = o.userData.recess ? screwMats.slot : screwMats.rusty;
       o.castShadow = true;
     });
-    const s: Screw = { mesh, part, local, axis, state: 'in', progress: 0, spin: 0, dishSpot: new THREE.Vector3() };
+    const s: Screw = { mesh, part, local, axis, state: 'in', progress: 0, spin: 0, dishSpot: new THREE.Vector3(), mate: mate?.part };
     const i = this.screws.length;
     const a = i * 2.4, r = 0.08 + (i % 4) * 0.08;
     s.dishSpot.set(DISH_POS.x + Math.cos(a) * r, 0.08 + i * 0.004, DISH_POS.z + Math.sin(a) * r);
@@ -289,6 +319,59 @@ export class Truck {
     this.poseScrew(s);
     this.screws.push(s);
   }
+
+  /** Turn the truck by a drag: sideways spins it, up tips it toward you to see underneath. */
+  spin(dx: number, dy: number) {
+    this.turnGoal.yaw += dx * 0.008;
+    this.turnGoal.tilt = THREE.MathUtils.clamp(this.turnGoal.tilt - dy * 0.006, TILT_MIN, TILT_MAX);
+  }
+
+  /** Set the turn; `snap` jumps straight there instead of easing. */
+  setTurn(yaw: number, tilt: number, snap = false) {
+    this.turnGoal.yaw = yaw;
+    this.turnGoal.tilt = tilt;
+    if (snap) { this.turnNow = { yaw, tilt }; this.applyTurn(); }
+  }
+
+  /** Turn so a side of the truck (a direction in the truck's own frame) faces the camera. */
+  showSide(n: THREE.Vector3) {
+    if (n.y < -0.6) { this.turnGoal.tilt = TILT_UNDER; return; }
+    this.turnGoal.tilt = 0;
+    if (Math.hypot(n.x, n.z) < 0.3) return;
+    const want = this.world.goal.yaw - Math.atan2(n.x, n.z);
+    this.turnGoal.yaw = want + Math.PI * 2 * Math.round((this.turnGoal.yaw - want) / (Math.PI * 2));
+  }
+
+  /** Direction in the truck's own frame from its middle toward a point in that frame. */
+  sideOf(p: THREE.Vector3) { return p.clone().sub(this.pivot); }
+
+  /** A screw's outward axis in the truck's own frame. */
+  screwAxisTruck(s: Screw) {
+    const p = this.pieces[s.part];
+    return s.axis.clone().applyQuaternion(p.removed ? p.homeQuat : p.group.quaternion);
+  }
+
+  private applyTurn() {
+    const { yaw, tilt } = this.turnNow;
+    // Tip about the camera's horizontal axis, so it always rolls toward or away from the player.
+    const cy = this.world.view.yaw;
+    const right = new THREE.Vector3(Math.cos(cy), 0, -Math.sin(cy));
+    const qYaw = new THREE.Quaternion().setFromAxisAngle(up, yaw);
+    const q = new THREE.Quaternion().setFromAxisAngle(right, -tilt).multiply(qYaw);
+    this.root.quaternion.copy(q);
+    this.root.position.copy(this.pivot).sub(this.pivot.clone().applyQuaternion(q));
+    this.root.position.y += Math.abs(tilt) * LIFT;
+    // The stands and turntable only spin.
+    const flatPivot = new THREE.Vector3(this.pivot.x, 0, this.pivot.z);
+    this.stands.quaternion.copy(qYaw);
+    this.stands.position.copy(flatPivot).sub(flatPivot.clone().applyQuaternion(qYaw));
+  }
+
+  /** Lay a piece in the bench group, keeping where it is in the world. */
+  toBench(id: string) { this.bench.attach(this.pieces[id].group); }
+
+  /** Put a piece back in the truck, keeping where it is in the world. */
+  toTruck(id: string) { this.root.attach(this.pieces[id].group); }
 
   /** Places a screw in/out of its hole according to its progress (0 = fully in). */
   poseScrew(s: Screw) {
@@ -371,7 +454,7 @@ export class Truck {
 
   /** Take this truck out of the scene (before building a fresh rusty one). */
   dispose() {
-    const objs: THREE.Object3D[] = [this.root, this.dish, this.stands, this.driver, ...this.screws.map((s) => s.mesh)];
+    const objs: THREE.Object3D[] = [this.root, this.bench, this.dish, this.stands, this.driver, ...this.screws.map((s) => s.mesh)];
     for (const o of objs) {
       o.removeFromParent();
       o.traverse((m) => { if (m instanceof THREE.Mesh) m.geometry.dispose(); });
@@ -395,9 +478,13 @@ export class Truck {
   /** Push changed texture texels to the GPU. */
   refresh(dt: number) {
     for (const n of Object.values(this.nodes)) n.surf.update(dt);
+    const k = damp(9, dt), now = this.turnNow, goal = this.turnGoal;
+    now.yaw += (goal.yaw - now.yaw) * k;
+    now.tilt += (goal.tilt - now.tilt) * k;
+    this.applyTurn();
   }
 
-  /** Move a node so its visual center lands on `c` (world, root is at origin). */
+  /** Move a node so its visual center lands on `c` (world; the truck must be unturned). */
   placeCenter(id: string, c: THREE.Vector3, dur = 0.8, height = 0.6) {
     const n = this.pieces[id];
     const to = c.clone().sub(n.center.clone().applyQuaternion(n.group.quaternion));

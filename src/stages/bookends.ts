@@ -26,7 +26,7 @@ export class RevealStage implements Stage {
     persist();
     g.truckRestored = true;
     const t = g.truck;
-    for (const id of Object.keys(t.pieces)) { t.pieces[id].group.visible = true; t.goHome(id, 0); }
+    for (const id of Object.keys(t.pieces)) { t.pieces[id].group.visible = true; t.toTruck(id); t.goHome(id, 0); }
     for (const id of t.wheelIds) t.wheels[id].tire.visible = true;
     t.stands.visible = true;
     frameTruck(g, 0.5, 0.22);
@@ -47,8 +47,7 @@ export class RevealStage implements Stage {
     // Keep the paint job so the start screen can show this truck (after the first frames, to avoid a hitch).
     if (this.t > 0.5) this.finish();
     if (!this.coinSound && this.t > 1.6) { this.coinSound = true; this.g.sfx.coin(); }
-    this.g.truck.root.rotation.y += dt * 0.4;
-    this.g.truck.stands.rotation.y = this.g.truck.root.rotation.y;
+    this.g.truck.turnGoal.yaw += dt * 0.4;
     if (Math.random() < dt * 8) {
       this.g.world.fine.spawn({
         pos: new THREE.Vector3((Math.random() - 0.5) * 4.5, 0.5 + Math.random() * 3, (Math.random() - 0.5) * 2.6),
@@ -102,8 +101,7 @@ export class RevealStage implements Stage {
   /** Back to the start screen, which now shows this restored truck. */
   onNext() {
     const t = this.g.truck;
-    t.root.rotation.y = 0;
-    t.stands.rotation.y = 0;
+    t.setTurn(0, 0, true);
     this.g.goto(0);
     return true;
   }

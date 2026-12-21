@@ -37,6 +37,8 @@ export interface Stage {
   hint?(): Hint | null;
   /** Called when Next is tapped; return true if the stage handled it and should stay. */
   onNext?(): boolean;
+  /** Dragging empty space turns the truck (instead of moving the camera round it). */
+  spin?(dx: number, dy: number): void;
   /** The stage draws the whole HUD itself (no header, bottom band or Next button). */
   fullHud?: boolean;
 }
@@ -91,6 +93,8 @@ export class Game {
     this.hintT = 0;
     this.toastT = 0;
     this.sfx.hiss(null);
+    // Every stage starts with the truck square on its stands.
+    this.truck.setTurn(0, 0, true);
     const makers: (() => Stage)[] = [
       () => new TitleStage(this),
       () => new DisassembleStage(this),
@@ -197,7 +201,8 @@ export class Game {
   move(p: Ptr) {
     if (this.menu) return;
     if (this.orbiting) {
-      this.world.orbit(p.x - this.orbiting.x, p.y - this.orbiting.y);
+      const dx = p.x - this.orbiting.x, dy = p.y - this.orbiting.y;
+      if (this.stage.spin) this.stage.spin(dx, dy); else this.world.orbit(dx, dy);
       this.orbiting = p;
     } else this.stage.move(p);
   }

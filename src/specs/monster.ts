@@ -8,9 +8,9 @@ const wheel = (id: string, group: string, name: string): PieceSpec => ({
 });
 
 const screws: ScrewSpec[] = [];
-// Two screws low on each door hold the body to the frame brackets.
-for (const z of [1, -1]) for (const x of [-0.22, 0.22]) {
-  screws.push({ part: 'body', local: [x, 1.85, z], axis: [0, 0, z], mate: { part: 'chassis', at: [x, 1.85, z * 0.904] } });
+// Body to frame: two screws per rail, up from underneath through the mount pads into the body floor.
+for (const z of [0.62, -0.62]) for (const x of [-0.3, 0.3]) {
+  screws.push({ part: 'chassis', local: [x, 1.36, z], axis: [0, -1, 0], mate: { part: 'body', at: [x, 1.6, z] } });
 }
 // Two screws through the face of each bumper into the end of the frame rail.
 for (const [part, x] of [['bumperF', 1], ['bumperR', -1]] as const) {

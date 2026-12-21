@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Game, Hint, Ptr, Stage } from '../game';
 import { owns } from '../save';
-import { Lamp, Screw, Truck } from '../truck';
+import { Lamp, Screw, TILT_UNDER, Truck } from '../truck';
 import { dist } from '../util';
 
 /** Mounted on another piece (glass, lights, trim): comes off before it, goes back after it. */
@@ -21,6 +21,12 @@ function frameBench(g: Game) {
 }
 
 const isWheel = (t: Truck, id: string) => !!t.pieces[id].spec.wheel;
+
+/** Both pieces a screw joins are on the truck. */
+const screwOnTruck = (t: Truck, s: Screw) => !t.pieces[s.part].removed && !(s.mate && t.pieces[s.mate].removed);
+
+/** Screw goes in from underneath. */
+const fromBelow = (t: Truck, s: Screw) => t.screwAxisTruck(s).y < -0.6;
 
 function holeWorld(g: Game, s: Screw) {
   return g.truck.pieces[s.part].group.localToWorld(s.local.clone());
@@ -59,26 +65,36 @@ function pickPiece(g: Game, p: Ptr, ids: string[], groupOf: (id: string) => THRE
   return first;
 }
 
-/** World position of a piece's middle when it is at home. */
-function homeCenter(g: Game, id: string) {
+/** A piece's middle when it is at home, in the truck's own frame. */
+function homeCenterTruck(g: Game, id: string) {
   const n = g.truck.pieces[id];
   return n.home.clone().add(n.center.clone().applyQuaternion(n.homeQuat));
 }
 
-/** Point at a screw, spinning the truck round first if it is on the far side. */
+/** World position of a piece's middle when it is at home (the truck may be turned). */
+function homeCenter(g: Game, id: string) {
+  return g.truck.root.localToWorld(homeCenterTruck(g, id));
+}
+
+/** Point at a screw, turning the truck first if it is on the far side or underneath. */
 function screwHint(g: Game, list: Screw[], text: string): Hint | null {
   if (!list.length) return null;
   const s = list.find((x) => facing(g, x)) ?? list[0];
-  const at = holeWorld(g, s);
-  if (!facing(g, s)) g.world.faceToward(at.clone().addScaledVector(g.truck.screwAxisWorld(s), 3));
+  if (!facing(g, s)) g.truck.showSide(g.truck.screwAxisTruck(s));
+  return { text: fromBelow(g.truck, s) && !facing(g, s) ? `${text} (it's underneath)` : text, at: holeWorld(g, s) };
+}
+
+/** Point at a piece, turning the truck first if the spot is hidden. */
+function pieceHint(g: Game, id: string, text: string): Hint {
+  const at = homeCenter(g, id);
+  if (!g.world.canSee(at, [g.truck.root], 0.25)) g.truck.showSide(g.truck.sideOf(homeCenterTruck(g, id)).setY(0));
   return { text, at };
 }
 
-/** Point at a piece, spinning the truck round first if the spot is hidden. */
-function pieceHint(g: Game, id: string, text: string): Hint {
-  const at = homeCenter(g, id);
-  if (!g.world.canSee(at, [g.truck.root], 0.25)) g.world.faceToward(at);
-  return { text, at };
+/** Instruction when the screws left are all out of view. */
+function findScrewsText(g: Game, list: Screw[], turned: boolean) {
+  if (list.some((s) => fromBelow(g.truck, s)) && g.truck.turnGoal.tilt < TILT_UNDER * 0.6) return 'Drag up to tip the truck and see underneath';
+  return turned ? 'Spin the truck to find the other screws' : 'Drag empty space to spin the truck around';
 }
 
 function wiggle(g: Game, obj: THREE.Object3D) {
@@ -100,6 +116,9 @@ abstract class ScrewStage {
   }
 
   up() { this.release(); }
+
+  /** Dragging empty space turns the truck on its stands. */
+  spin(dx: number, dy: number) { this.g.truck.spin(dx, dy); }
 
   protected release() {
     this.holding = null;
@@ -135,37 +154,40 @@ export class DisassembleStage extends ScrewStage implements Stage {
 
   private screwsLeft(visibleOnly: boolean) {
     const t = this.g.truck;
-    return t.screws.some((s) => s.state === 'in' && !t.pieces[s.part].removed && (!visibleOnly || facing(this.g, s)));
+    return t.screws.filter((s) => s.state === 'in' && screwOnTruck(t, s) && (!visibleOnly || facing(this.g, s)));
   }
 
   instruction() {
     const t = this.g.truck;
     if (this.next()) return 'All apart! Time to clean it up.';
-    if (this.screwsLeft(true)) return 'Press and hold a screw to unscrew it';
+    if (this.screwsLeft(true).length) return 'Press and hold a screw to unscrew it';
     if (t.movable.some((id) => isMounted(t, id) && !t.pieces[id].removed)) return t.spec.popText;
-    if (this.screwsLeft(false)) return this.turned ? 'Spin the truck to find the other screws' : 'Drag empty space to spin the truck around';
+    const hidden = this.screwsLeft(false);
+    if (hidden.length) return findScrewsText(this.g, hidden, this.turned);
     return 'Tap a part to lift it off';
   }
 
   down(p: Ptr) {
     const t = this.g.truck;
-    const s = pickScrew(this.g, p, (s) => s.state === 'in' && !t.pieces[s.part].removed);
+    const s = pickScrew(this.g, p, (s) => s.state === 'in' && screwOnTruck(t, s));
     if (s) { this.holding = s; return true; }
     const id = pickPiece(this.g, p, t.movable.filter((id) => !t.pieces[id].removed), (id) => t.pieces[id].group);
     if (!id) return false;
     const node = t.pieces[id];
-    if (t.screws.some((s) => s.part === id && s.state === 'in')) {
-      wiggle(this.g, node.group);
-      this.g.toast('Unscrew it first!');
-      return true;
-    }
     const still = t.movable.filter((m) => mountedOn(t, m) === id && !t.pieces[m].removed);
     if (still.length) {
       wiggle(this.g, node.group);
       this.g.toast(still.some((m) => t.pieces[m].spec.kind === 'glass') ? 'Pop the glass out first!' : `Take the ${nameOf(t, still[0])} off first!`);
       return true;
     }
+    const held = t.screws.filter((s) => (s.part === id || s.mate === id) && s.state === 'in');
+    if (held.length) {
+      wiggle(this.g, node.group);
+      this.g.toast(held.every((s) => fromBelow(t, s)) ? 'Unscrew it first! The screws are underneath.' : 'Unscrew it first!');
+      return true;
+    }
     node.removed = true;
+    t.toBench(id);
     this.g.sfx.pick();
     if (node.spec.kind !== 'metal') this.g.sfx.clink();
     // Lay it on the bench; wheels go on a stack.
@@ -177,7 +199,8 @@ export class DisassembleStage extends ScrewStage implements Stage {
   }
 
   update(dt: number) {
-    if (Math.abs(this.g.world.goal.yaw - 0.45) > 0.8) this.turned = true;
+    const tg = this.g.truck.turnGoal;
+    if (Math.abs(tg.yaw) > 0.8 || tg.tilt > 0.5) this.turned = true;
     if (this.holding && this.turn(dt, -1, 0.9)) {
       const s = this.holding;
       this.release();
@@ -189,7 +212,7 @@ export class DisassembleStage extends ScrewStage implements Stage {
 
   hint(): Hint | null {
     const t = this.g.truck;
-    const screws = t.screws.filter((s) => s.state === 'in' && !t.pieces[s.part].removed);
+    const screws = t.screws.filter((s) => s.state === 'in' && screwOnTruck(t, s));
     const sh = screwHint(this.g, screws, 'Press and hold this screw until it comes out');
     if (sh) return sh;
     const mounted = t.movable.filter((id) => isMounted(t, id) && !t.pieces[id].removed);
@@ -229,6 +252,7 @@ export class RebuildStage extends ScrewStage implements Stage {
       const n = t.pieces[id];
       n.removed = true;
       n.group.visible = true;
+      t.toBench(id);
       // Waiting on the bench where it was left.
       t.moveTo(id, t.benchPose(id, isWheel(t, id) ? this.stack.indexOf(id) : 0), 0);
       const ghost = new THREE.Group();
@@ -260,8 +284,10 @@ export class RebuildStage extends ScrewStage implements Stage {
     const t = this.g.truck;
     if (t.brokenLamps().length) return 'Tap the broken lamps on the light bar to put in new ones';
     if (this.ghosts.size) return 'Tap a glowing outline to put the part back';
-    if (t.screws.some((s) => s.state !== 'in' && !t.pieces[s.part].removed && facing(this.g, s))) return 'Press and hold a green ring to screw it in';
-    return 'Spin the truck to finish the other side';
+    const left = t.screws.filter((s) => s.state !== 'in' && screwOnTruck(t, s));
+    if (left.some((s) => facing(this.g, s))) return 'Press and hold a green ring to screw it in';
+    if (left.length) return findScrewsText(this.g, left, true).replace('find the other', 'finish the other');
+    return 'Wait for the last part to land';
   }
 
   down(p: Ptr) {
@@ -294,6 +320,7 @@ export class RebuildStage extends ScrewStage implements Stage {
       this.ghosts.delete(id);
       const n = t.pieces[id];
       this.g.sfx.pick();
+      t.toTruck(id);
       t.moveTo(id, { pos: n.home.clone(), quat: n.homeQuat.clone() }, 0.75, 1.8, () => { n.removed = false; this.g.sfx.clunk(); });
       if (isWheel(t, id)) {
         // Wheels above it on the stack drop down.
@@ -302,7 +329,7 @@ export class RebuildStage extends ScrewStage implements Stage {
       }
       return true;
     }
-    const s = pickScrew(this.g, p, (s) => (s.state === 'dish' || s.state === 'ready') && !t.pieces[s.part].removed);
+    const s = pickScrew(this.g, p, (s) => (s.state === 'dish' || s.state === 'ready') && screwOnTruck(t, s));
     if (s) {
       this.holding = s;
       if (s.state === 'dish') t.fetchFromDish(s, () => {});
@@ -318,7 +345,7 @@ export class RebuildStage extends ScrewStage implements Stage {
     // Glass and trim go back on once what they mount on is in place.
     for (const [id, gh] of this.ghosts) { const base = mountedOn(t, id); if (base) gh.visible = !t.pieces[base].removed; }
     for (const [s, m] of this.markers) {
-      m.visible = s.state !== 'in' && !t.pieces[s.part].removed;
+      m.visible = s.state !== 'in' && screwOnTruck(t, s);
       (m.material as THREE.MeshBasicMaterial).opacity = 0.6 + Math.sin(this.t * 6) * 0.4;
     }
     if (this.holding?.state === 'ready' && this.turn(dt, 1, 0.8)) {
@@ -340,13 +367,13 @@ export class RebuildStage extends ScrewStage implements Stage {
     const lamp = t.brokenLamps()[0];
     if (lamp) {
       const at = lamp.mesh.getWorldPosition(new THREE.Vector3());
-      if (!this.g.world.canSee(at, [], 0.1)) this.g.world.faceToward(at);
+      if (!this.g.world.canSee(at, [], 0.1)) this.g.truck.showSide(this.g.truck.sideOf(t.root.worldToLocal(at.clone())).setY(0));
       return { text: 'Tap this broken lamp to put in a new one', at };
     }
     const ghosts = [...this.ghosts.keys()].filter((id) => this.ghosts.get(id)!.visible);
     const id = ghosts.find((g) => !isMounted(t, g)) ?? ghosts[0];
     if (id) return pieceHint(this.g, id, `Tap the glowing ${nameOf(t, id)} outline to put it back`);
-    const screws = t.screws.filter((s) => s.state !== 'in' && !t.pieces[s.part].removed);
+    const screws = t.screws.filter((s) => s.state !== 'in' && screwOnTruck(t, s));
     return screwHint(this.g, screws, 'Press and hold the green ring to drive the screw in')
       ?? { text: 'Wait for the last part to land, then finish the screws' };
   }

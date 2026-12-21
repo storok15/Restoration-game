@@ -233,9 +233,9 @@ RAIL_Y, RAIL_Z = 0.55, 0.98
 frame = []
 for sgn in (-1, 1):
     frame.append(box('rail', (4.9, 0.16, 0.2), (0, sgn * RAIL_Y, RAIL_Z), bev=0.02))
-    # Body mounts: the body screws go through the lower doors into these brackets.
-    frame.append(box('body_mount', (0.7, 0.05, 0.3), (0.2, sgn * 0.875, 1.23), bev=0.01))
-    frame.append(box('body_mount_tab', (0.7, 0.3, 0.05), (0.2, sgn * 0.75, 1.055), bev=0.01))
+    # Body mounts: the body screws go up from under the rail, through these pads, into the body floor.
+    for x in (-0.6, 0.4):
+        frame.append(box('body_mount', (0.24, 0.22, 0.04), (x, sgn * RAIL_Y, RAIL_Z - 0.12), bev=0.01))
 for x in (-1.95, -0.25, 1.95):
     frame.append(box('cross', (0.12, 1.1, 0.12), (x, 0, RAIL_Z), bev=0.02))
 for x in (-WHEEL_X, WHEEL_X):

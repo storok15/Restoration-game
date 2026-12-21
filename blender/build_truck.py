@@ -220,10 +220,10 @@ CHASSIS = empty('Chassis')
 frame = []
 for sgn in (-1, 1):
     frame.append(box('rail', (4.2, 0.16, 0.24), (0, sgn * 0.62, 1.52), bev=0.025))
-# Body mounts: the body screws go through the doors into these brackets.
+# Body mounts: the body screws go up from under each rail, through these pads, into the body floor.
 for sgn in (-1, 1):
-    frame.append(box('body_mount', (0.7, 0.05, 0.42), (0, sgn * 0.875, 1.83), bev=0.01))
-    frame.append(box('body_mount_tab', (0.7, 0.24, 0.05), (0, sgn * 0.77, 1.645), bev=0.01))
+    for x in (-0.3, 0.3):
+        frame.append(box('body_mount', (0.24, 0.22, 0.04), (x, sgn * 0.62, 1.38), bev=0.01))
 for x in (-1.75, 0, 1.75):
     frame.append(box('cross', (0.14, 1.2, 0.14), (x, 0, 1.52), bev=0.02))
 # Bumpers are their own removable parts, each held on by two screws through the face.
