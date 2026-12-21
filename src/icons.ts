@@ -210,3 +210,28 @@ export function trophy(ctx: CanvasRenderingContext2D, x: number, y: number, s: n
   ctx.beginPath(); ctx.ellipse(-14, -22, 5, 11, 0.2, 0, Math.PI * 2); ctx.fill();
   ctx.restore();
 }
+
+/** Metal-flake sparkle: a shiny silver-blue blob with four-point glints. */
+export function sparkle(ctx: CanvasRenderingContext2D, x: number, y: number, s: number) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(s / 100, s / 100);
+  const g = ctx.createRadialGradient(-14, -16, 4, 0, 0, 46);
+  g.addColorStop(0, '#f8fafc');
+  g.addColorStop(0.45, '#94a3b8');
+  g.addColorStop(1, '#334155');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(0, 4, 38, 0, Math.PI * 2); ctx.fill();
+  const glint = (gx: number, gy: number, r: number) => {
+    ctx.beginPath();
+    ctx.moveTo(gx, gy - r); ctx.quadraticCurveTo(gx, gy, gx + r, gy); ctx.quadraticCurveTo(gx, gy, gx, gy + r);
+    ctx.quadraticCurveTo(gx, gy, gx - r, gy); ctx.quadraticCurveTo(gx, gy, gx, gy - r);
+    ctx.fill();
+  };
+  ctx.fillStyle = '#fff';
+  glint(-12, -10, 18);
+  glint(22, 18, 11);
+  ctx.fillStyle = '#fde68a';
+  glint(26, -26, 13);
+  ctx.restore();
+}

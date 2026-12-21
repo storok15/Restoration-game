@@ -102,14 +102,22 @@ export interface ShopItem {
   name: string;
   desc: string;
   price: number;
-  kind: 'paint' | 'tool';
+  kind: 'paint' | 'tool' | 'finish';
   /** Paint items: the colors they unlock. */
   colors?: string[];
+  /** Stars (all levels together) the player needs before they can buy it. */
+  stars?: number;
+}
+
+/** Best stars of every level, added up. */
+function starsEarned() {
+  return Object.values(save.stars).reduce((a, b) => a + b, 0);
 }
 
 export const SHOP: ShopItem[] = [
   { id: 'hot-colors', name: 'Hot Rod Colors', desc: 'Lime, hot pink, sky blue and tangerine paint', price: 250, kind: 'paint', colors: ['#84cc16', '#ec4899', '#38bdf8', '#fb923c'] },
-  { id: 'metallic-gold', name: 'Metallic Gold', desc: 'A shiny gold paint for show trucks', price: 400, kind: 'paint', colors: ['#d4a017'] },
+  { id: 'metallic-gold', name: 'Gold Paint', desc: 'A rich gold color for show trucks', price: 400, kind: 'paint', colors: ['#d4a017'] },
+  { id: 'metallic-finish', name: 'Metallic Finish', desc: 'Sparkly metal-flake paint in any color. Earn 5 stars to unlock it.', price: 1500, kind: 'finish', stars: 5 },
   { id: 'wide-nozzle', name: 'Wide Airbrush Nozzle', desc: 'Paint covers 30% more with each pass', price: 300, kind: 'tool' },
   { id: 'turbo-blaster', name: 'Turbo Sandblaster', desc: 'Blasts rust away 40% faster', price: 350, kind: 'tool' },
   { id: 'power-scraper', name: 'Power Scraper', desc: 'Strips old paint 40% faster', price: 250, kind: 'tool' },
@@ -117,7 +125,7 @@ export const SHOP: ShopItem[] = [
 ];
 
 export function buy(item: ShopItem): boolean {
-  if (owns(item.id) || save.coins < item.price) return false;
+  if (owns(item.id) || save.coins < item.price || starsEarned() < (item.stars ?? 0)) return false;
   save.coins -= item.price;
   save.owned.push(item.id);
   persist();

@@ -76,7 +76,9 @@ def body_base():
     scoop = box('scoop', (0.55, 0.7, 0.16), (1.3, 0, 2.5), bev=0.05, segs=3)
     sc = box('scoop_mouth', (0.1, 0.56, 0.1), (1.04, 0, 2.52))
     boolean(scoop, sc)
-    return join('body_shell', [o, scoop])
+    # Raised ribs along the bed floor.
+    ribs = [box('rib', (1.2, 0.07, 0.05), (-1.33, y, 2.475), bev=0.012) for y in (-0.5, -0.17, 0.17, 0.5)]
+    return join('body_shell', [o, scoop] + ribs)
 
 shell = body_base()
 
@@ -137,6 +139,7 @@ boolean(shell, prism('rw_cut', rw, (-0.28, 0, 0.16)))
 boolean(shell, cab_cavity())
 
 def inside_cab(c, tol=0.012):
+    """Whether a face center lies on or inside the cab cavity."""
     if abs(c.y) > CAB_HALF + tol:
         return False
     n = len(CAB)
@@ -145,26 +148,16 @@ def inside_cab(c, tol=0.012):
         # Polygon is clockwise in (x, z); outside if left of any edge by more than tol.
         ex, ez = x1 - x0, z1 - z0
         L = math.hypot(ex, ez)
-        cross = (ex * (c.z - z0) - ez * (c.x - x0)) / L
-        if cross > tol:
+        if (ex * (c.z - z0) - ez * (c.x - x0)) / L > tol:
             return False
     return True
 
-select_only(shell)
-bpy.ops.object.mode_set(mode='EDIT')
-bpy.ops.mesh.select_mode(type='FACE')
-bpy.ops.mesh.select_all(action='DESELECT')
-bpy.ops.object.mode_set(mode='OBJECT')
-for poly in shell.data.polygons:
-    poly.select = inside_cab(poly.center)
-print('CAB FACES', sum(1 for p in shell.data.polygons if p.select), len(shell.data.polygons))
-bpy.ops.object.mode_set(mode='EDIT')
-bpy.ops.mesh.separate(type='SELECTED')
-bpy.ops.object.mode_set(mode='OBJECT')
-interior = [o for o in bpy.context.selected_objects if o != shell][0]
-interior.name = 'body_interior'
-interior.data.materials.clear()
-interior.data.materials.append(M['cabin'])
+interior = split_cabin(shell, inside_cab)
+# A bench seat, dashboard and steering wheel, so the cab isn't an empty box.
+furn = cab_furniture(2.4, seat_x=(-0.4, 0.12), back_x=(-0.44, -0.3), seat_top=2.64, back_top=2.76,
+                     dash=(0.5, 0.72, 2.6), wheel=(0.36, 0.38, 2.74), half=0.68)
+interior = join('body_interior', [interior] + furn)
+interior.parent = BODY
 
 trim = []
 # Fender flares: half-torus around each arch, both sides.

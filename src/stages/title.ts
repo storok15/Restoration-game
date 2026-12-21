@@ -20,10 +20,10 @@ const TROPHY_PILL: Rect = { x: 308, y: 32, w: 184, h: 58 };
 const DAILY_PANEL: Rect = { x: 60, y: 240, w: 600, h: 720 };
 const CLAIM_BTN: Rect = { x: 200, y: 820, w: 320, h: 96 };
 const SHOP_PANEL: Rect = { x: 36, y: 150, w: 648, h: 980 };
-const SHOP_ROW0 = 290, SHOP_ROW_H = 132;
+const SHOP_ROW0 = 282, SHOP_ROW_H = 118;
 const LEVELS_PANEL: Rect = { x: 36, y: 150, w: 648, h: 980 };
 const levelCard = (i: number): Rect => ({ x: 56 + (i % 2) * 314, y: 300 + Math.floor(i / 2) * 160, w: 294, h: 144 });
-const priceBtn = (i: number): Rect => ({ x: 492, y: SHOP_ROW0 + i * SHOP_ROW_H + 30, w: 164, h: 66 });
+const priceBtn = (i: number): Rect => ({ x: 492, y: SHOP_ROW0 + i * SHOP_ROW_H + 26, w: 164, h: 66 });
 
 /** One coin flying from where it was earned to the coin counter. */
 interface FlyCoin { from: Vec; t: number; value: number }
@@ -116,6 +116,12 @@ export class TitleStage implements Stage {
     if (this.closeHit(p, SHOP_PANEL)) { this.modal = null; return; }
     SHOP.forEach((item, i) => {
       if (!inRect(p, priceBtn(i)) || owns(item.id)) return;
+      const need = (item.stars ?? 0) - totalStars();
+      if (need > 0) {
+        this.g.sfx.clunk();
+        this.g.toast(`Earn ${need} more star${need > 1 ? 's' : ''} to unlock this`);
+        return;
+      }
       if (save.coins < item.price) {
         this.g.sfx.clunk();
         this.g.toast(`You need ${item.price - save.coins} more coins`);
@@ -368,18 +374,23 @@ export class TitleStage implements Stage {
     ctx.fillStyle = '#1e293b';
     ctx.beginPath(); ctx.arc(ix, iy, 42, 0, Math.PI * 2); ctx.fill();
     if (item.colors) icons.paintDrop(ctx, ix, iy, 70, item.colors);
+    else if (item.kind === 'finish') icons.sparkle(ctx, ix, iy, 70);
     else icons.wrench(ctx, ix, iy + 4, 90, '#cbd5e1');
     // Name and description.
-    text(ctx, item.name, x + 118, y + 46, 25, '#f8fafc', 'left', '800');
-    this.wrapped(ctx, item.desc, x + 118, y + 80, 316, 19);
+    text(ctx, item.name, x + 118, y + 40, 25, '#f8fafc', 'left', '800');
+    this.wrapped(ctx, item.desc, x + 118, y + 72, 316, 19);
     // Price / owned.
     const b = priceBtn(i);
     const owned = owns(item.id);
     const afford = save.coins >= item.price;
-    ctx.fillStyle = owned ? '#166534' : afford ? '#f59e0b' : '#475569';
+    const locked = !owned && totalStars() < (item.stars ?? 0);
+    ctx.fillStyle = owned ? '#166534' : locked ? '#334155' : afford ? '#f59e0b' : '#475569';
     ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, 18); ctx.fill();
     if (owned) text(ctx, 'Owned ✓', b.x + b.w / 2, b.y + b.h / 2 + 1, 24, '#dcfce7', 'center', '800');
-    else {
+    else if (locked) {
+      icons.lock(ctx, b.x + 30, b.y + b.h / 2, 30);
+      text(ctx, `${totalStars()}/${item.stars} ★`, b.x + b.w - 18, b.y + b.h / 2 + 1, 26, '#fde68a', 'right', '800');
+    } else {
       icons.coin(ctx, b.x + 36, b.y + b.h / 2, 17);
       text(ctx, `${item.price}`, b.x + b.w - 22, b.y + b.h / 2 + 1, 28, afford ? '#1f1300' : '#cbd5e1', 'right', '800');
     }

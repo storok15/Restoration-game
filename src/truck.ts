@@ -8,7 +8,8 @@ import { World } from './three/world';
 import { damp } from './util';
 
 /** Saved surface layers of a restored truck, by part id. */
-export type RestoredTruck = Record<string, [string, string]>;
+/** Per scrubbable mesh: paint color, layer amounts, and (if any paint is metallic) the metal-flake amount, as PNGs. */
+export type RestoredTruck = Record<string, string[]>;
 
 export type V3 = [number, number, number];
 
@@ -140,6 +141,13 @@ function decodeDataUrl(url: string): ArrayBuffer {
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out.buffer;
+}
+
+/** A freshly painted part: the texture's own metal and roughness, under a glossy clear coat. */
+export function paintedFinish(mat: THREE.MeshPhysicalMaterial) {
+  mat.metalness = 1;
+  mat.roughness = 0.6;
+  mat.clearcoat = 1;
 }
 
 export class Truck {
@@ -474,6 +482,7 @@ export class Truck {
   /** Show a truck the player restored earlier: their paint job, clean trim and shiny screws. */
   async importRestored(d: RestoredTruck) {
     await Promise.all(Object.entries(this.nodes).map(([id, n]) => (d[id] ? n.surf.importLayers(d[id]) : undefined)));
+    for (const n of Object.values(this.nodes)) paintedFinish(n.mat);
     this.setTrimClean(true);
     this.setScrewsShiny(true);
     // A restored truck has all its lamps working.
