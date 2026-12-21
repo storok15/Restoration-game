@@ -114,8 +114,8 @@ export const TILT_MAX = 1.85;
 const TILT_MIN = -0.45;
 /** Tilt that shows the underside well. */
 export const TILT_UNDER = 1.6;
-/** The truck is lifted this much per radian of tilt so it clears the turntable. */
-const LIFT = 0.55;
+/** Top of the turntable: the turned truck is lifted so nothing goes below it. */
+const TURNTABLE_TOP = 0.03;
 
 const turntableMat = new THREE.MeshStandardMaterial({ color: '#3a3f47', roughness: 0.45, metalness: 0.7 });
 const turntableRingMat = new THREE.MeshStandardMaterial({ color: '#9aa3ad', roughness: 0.3, metalness: 0.9 });
@@ -160,6 +160,8 @@ export class Truck {
   readonly turnGoal = { yaw: 0, tilt: 0 };
   private turnNow = { yaw: 0, tilt: 0 };
   private pivot = new THREE.Vector3();
+  /** Corners of every mesh's bounding box (truck frame), by piece, to keep the turned truck above the bench. */
+  private hull: { id: string; p: THREE.Vector3 }[] = [];
   readonly driver = screwdriver();
   /** Turntable on the bench that the truck sits on; it only spins. */
   readonly turntable = new THREE.Group();
@@ -259,6 +261,7 @@ export class Truck {
       const hub = local.clone().applyQuaternion(g.quaternion).add(g.position);
       this.addScrew(id, local, new THREE.Vector3(0, 0, 1), { part: this.frameId, at: new THREE.Vector3(hub.x, hub.y, Math.sign(hub.z) * (spec.hub.axleEnd + 0.004)) });
     }
+    this.buildHull();
   }
 
   private makeNode(ps: PieceSpec, scene: THREE.Object3D, seed: number) {
@@ -349,6 +352,21 @@ export class Truck {
     return s.axis.clone().applyQuaternion(p.removed ? p.homeQuat : p.group.quaternion);
   }
 
+  private buildHull() {
+    this.root.updateMatrixWorld(true);
+    for (const [id, n] of Object.entries(this.pieces)) {
+      n.group.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        o.geometry.computeBoundingBox();
+        const b = o.geometry.boundingBox!;
+        for (let i = 0; i < 8; i++) {
+          const c = new THREE.Vector3(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z);
+          this.hull.push({ id, p: c.applyMatrix4(o.matrixWorld) });
+        }
+      });
+    }
+  }
+
   private applyTurn() {
     const { yaw, tilt } = this.turnNow;
     // Tip about the camera's horizontal axis, so it always rolls toward or away from the player.
@@ -358,7 +376,14 @@ export class Truck {
     const q = new THREE.Quaternion().setFromAxisAngle(right, -tilt).multiply(qYaw);
     this.root.quaternion.copy(q);
     this.root.position.copy(this.pivot).sub(this.pivot.clone().applyQuaternion(q));
-    this.root.position.y += Math.abs(tilt) * LIFT;
+    // Lift it just enough that no part on the truck dips below the turntable.
+    let low = Infinity;
+    const v = new THREE.Vector3();
+    for (const h of this.hull) {
+      if (this.pieces[h.id].removed) continue;
+      low = Math.min(low, v.copy(h.p).applyQuaternion(q).y);
+    }
+    if (low < Infinity) this.root.position.y += Math.max(0, TURNTABLE_TOP - (low + this.root.position.y));
     // The turntable only spins.
     const flatPivot = new THREE.Vector3(this.pivot.x, 0, this.pivot.z);
     this.turntable.quaternion.copy(qYaw);
