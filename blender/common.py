@@ -47,6 +47,7 @@ M = {
     'screw': mat('screw_metal', srgb('#c9ced6'), 1.0, 0.3),
     'recess': mat('screw_recess', srgb('#0b0b0c'), 0.0, 0.9),
     'cabin': mat('cabin', srgb('#2b2d31'), 0.0, 0.8),
+    'seat': mat('seat_vinyl', srgb('#5a2320'), 0.0, 0.55),
     'amber': mat('amber', srgb('#f59e0b'), 0.0, 0.2, emit=srgb('#ffb020')),
 }
 
@@ -314,14 +315,80 @@ def make_screw():
     s.location = (3.5, -2.5, 0.1)
     return s
 
+def split_cabin(shell, inside):
+    """Split the cab cavity's faces (those whose center passes `inside`) off the shell as a dark
+    'body_interior' mesh."""
+    select_only(shell)
+    bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.mesh.select_mode(type='FACE')
+    bpy.ops.mesh.select_all(action='DESELECT')
+    bpy.ops.object.mode_set(mode='OBJECT')
+    for poly in shell.data.polygons:
+        poly.select = inside(poly.center)
+    print('CAB FACES', sum(1 for p in shell.data.polygons if p.select), len(shell.data.polygons))
+    bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.mesh.separate(type='SELECTED')
+    bpy.ops.object.mode_set(mode='OBJECT')
+    inner = [o for o in bpy.context.selected_objects if o != shell][0]
+    inner.name = 'body_interior'
+    inner.data.materials.clear()
+    inner.data.materials.append(M['cabin'])
+    return inner
+
+def cab_furniture(floor, seat_x, back_x, seat_top, back_top, dash, wheel, half):
+    """Bench seat, dashboard and steering wheel for a cab. Returns the objects (not yet joined).
+
+    seat_x: (x0, x1) of the cushion; back_x: (x0, x1) of the backrest; dash: (x0, x1, top);
+    wheel: (x, y, z) of the steering wheel center; half: half width of the seat."""
+    out = []
+    cx = (seat_x[0] + seat_x[1]) / 2
+    out.append(box('seat', (seat_x[1] - seat_x[0], 2 * half, seat_top - floor), (cx, 0, (floor + seat_top) / 2), M['seat'], bev=0.03))
+    bx = (back_x[0] + back_x[1]) / 2
+    back = box('seat_back', (back_x[1] - back_x[0], 2 * half, back_top - floor), (bx, 0, (floor + back_top) / 2), M['seat'], bev=0.03)
+    out.append(back)
+    # Seam piping across the cushion and the backrest.
+    out.append(box('seat_pipe', (0.02, 2 * half - 0.04, 0.012), (cx, 0, seat_top + 0.002), M['black']))
+    dx = (dash[0] + dash[1]) / 2
+    out.append(box('dash', (dash[1] - dash[0], 2 * half + 0.06, dash[2] - floor), (dx, 0, (floor + dash[2]) / 2), M['black'], bev=0.02))
+    # Gauges on the dash face.
+    for k in (-1, 1):
+        out.append(cyl('gauge', 0.035, 0.01, (dash[0] - 0.004, wheel[1] + k * 0.06, dash[2] - 0.06), 'X', M['chrome'], segs=16))
+    # Steering wheel: a ring tipped back toward the driver, on a column into the dash.
+    wx, wy, wz = wheel
+    bm = bmesh.new()
+    bmesh.ops.create_circle(bm, segments=12, radius=0.016, cap_ends=False)
+    prof = list(bm.verts)
+    for v in prof:
+        v.co = Vector((v.co.x + 0.1, 0, v.co.y))
+    bmesh.ops.spin(bm, geom=bm.verts[:] + bm.edges[:], axis=(0, 0, 1), cent=(0, 0, 0), angle=math.pi * 2, steps=28, use_duplicate=False)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-4)
+    ring = mesh_obj('steering_wheel', bm, M['black'])
+    ring.rotation_euler = (0, math.radians(-62), 0)
+    ring.location = (wx, wy, wz)
+    out.append(ring)
+    col_len = max(0.05, dash[0] - wx + 0.04)
+    col = cyl('column', 0.018, col_len, (wx + col_len / 2, wy, wz - col_len * 0.35), 'X', M['black'], segs=10)
+    col.rotation_euler = (0, math.radians(28), 0)
+    out.append(col)
+    out.append(cyl('hub', 0.03, 0.03, (wx, wy, wz), 'X', M['black'], segs=12))
+    for o in out:
+        select_only(o)
+        bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    return out
+
 def finish(base):
     """UV-unwrap and smooth everything, then save <base>.blend and export <base>.glb."""
     for o in list(scene.objects):
         if o.type != 'MESH':
             continue
+        o.data.validate()
         if o.name.endswith('_shell') or o.name.endswith('_frame') or o.name.startswith('rim_'):
             smart_uv(o)
             shade_smooth(o, 35)
+            # Big flat panels stay flat instead of picking up smeared shading from the bevels.
+            wn = o.modifiers.new('wn', 'WEIGHTED_NORMAL')
+            wn.keep_sharp = True
+            wn.weight = 100
         elif not o.name.startswith('tire_'):
             shade_smooth(o, 35)
 

@@ -2,8 +2,13 @@ import * as THREE from 'three';
 import type { Game, Stage } from '../game';
 import { coin } from '../icons';
 import { persist, save, saveRestoredTruck } from '../save';
-import { star, text, W } from '../ui';
+import { CARD_H, CARD_W, shareCard, sharePicture } from '../share';
+import { button, H, inRect, Rect, star, text, W } from '../ui';
 import { frameTruck } from './apart';
+
+const SHARE_PILL: Rect = { x: 486, y: 262, w: 206, h: 74 };
+const CARD_SHARE: Rect = { x: 90, y: 1092, w: 260, h: 92 };
+const CARD_CLOSE: Rect = { x: 370, y: 1092, w: 260, h: 92 };
 
 export class RevealStage implements Stage {
   step = 6;
@@ -13,6 +18,10 @@ export class RevealStage implements Stage {
   readonly coins: number;
   private coinSound = false;
   private saved = false;
+  /** The before-and-after picture, while its preview is open. */
+  private card: HTMLCanvasElement | null = null;
+  private sharing = false;
+  get fullHud() { return !!this.card; }
 
   constructor(private g: Game) {
     const s = g.scores;
@@ -26,9 +35,9 @@ export class RevealStage implements Stage {
     persist();
     g.truckRestored = true;
     const t = g.truck;
-    for (const id of Object.keys(t.pieces)) { t.pieces[id].group.visible = true; t.goHome(id, 0); }
+    for (const id of Object.keys(t.pieces)) { t.pieces[id].group.visible = true; t.toTruck(id); t.goHome(id, 0); }
     for (const id of t.wheelIds) t.wheels[id].tire.visible = true;
-    t.stands.visible = true;
+    t.turntable.visible = true;
     frameTruck(g, 0.5, 0.22);
     const colors = ['#f87171', '#fbbf24', '#34d399', '#60a5fa', '#c084fc'];
     for (let i = 0; i < 300; i++) {
@@ -45,10 +54,9 @@ export class RevealStage implements Stage {
   update(dt: number) {
     this.t += dt;
     // Keep the paint job so the start screen can show this truck (after the first frames, to avoid a hitch).
-    if (!this.saved && this.t > 0.5) { this.saved = true; saveRestoredTruck(this.g.level.n, this.g.truck.exportRestored()); }
+    if (this.t > 0.5) this.finish();
     if (!this.coinSound && this.t > 1.6) { this.coinSound = true; this.g.sfx.coin(); }
-    this.g.truck.root.rotation.y += dt * 0.4;
-    this.g.truck.stands.rotation.y = this.g.truck.root.rotation.y;
+    this.g.truck.turnGoal.yaw += dt * 0.4;
     if (Math.random() < dt * 8) {
       this.g.world.fine.spawn({
         pos: new THREE.Vector3((Math.random() - 0.5) * 4.5, 0.5 + Math.random() * 3, (Math.random() - 0.5) * 2.6),
@@ -57,11 +65,40 @@ export class RevealStage implements Stage {
     }
   }
 
-  down() { return false; }
+  down(p: { x: number; y: number }) {
+    if (this.card) {
+      if (inRect(p, CARD_SHARE) && !this.sharing) {
+        this.sharing = true;
+        this.g.sfx.pick();
+        const name = `restoration-${this.g.level.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`;
+        void sharePicture(this.card, name).then((r) => {
+          this.sharing = false;
+          if (r === 'saved') this.g.toast('Picture saved to your downloads');
+          else if (r === 'failed') this.g.toast('Could not share the picture');
+        });
+      } else if (inRect(p, CARD_CLOSE)) {
+        this.card = null;
+        this.g.sfx.pick();
+      }
+      return true;
+    }
+    if (inRect(p, SHARE_PILL)) {
+      this.g.sfx.pick();
+      // Take the "after" photo from the next rendered frame, then show the picture.
+      this.g.shot = (gl) => {
+        const after = this.g.photo(gl, 960, 720);
+        this.card = shareCard({ before: this.g.before, after, name: this.g.level.name.replace(/^Rusty /, 'Restored '), stars: this.stars, quality: this.quality });
+      };
+      return true;
+    }
+    return false;
+  }
   move() {}
   up() {}
 
   hud(ctx: CanvasRenderingContext2D) {
+    if (this.card) { this.cardHud(ctx, this.card); return; }
+    this.sharePill(ctx);
     const before = this.g.before;
     if (before) {
       const bw = 220, bh = 165;
@@ -90,13 +127,54 @@ export class RevealStage implements Stage {
     }
   }
 
+  private sharePill(ctx: CanvasRenderingContext2D) {
+    const r = SHARE_PILL;
+    ctx.fillStyle = 'rgba(15,23,42,0.85)';
+    ctx.beginPath(); ctx.roundRect(r.x, r.y, r.w, r.h, r.h / 2); ctx.fill();
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    // Share glyph: a box with an arrow out of the top.
+    const x = r.x + 46, y = r.y + r.h / 2 + 4;
+    ctx.strokeStyle = '#fde68a';
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath(); ctx.moveTo(x - 9, y - 8); ctx.lineTo(x - 16, y - 8); ctx.lineTo(x - 16, y + 16); ctx.lineTo(x + 16, y + 16); ctx.lineTo(x + 16, y - 8); ctx.lineTo(x + 9, y - 8); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x, y + 4); ctx.lineTo(x, y - 24); ctx.moveTo(x - 9, y - 15); ctx.lineTo(x, y - 24); ctx.lineTo(x + 9, y - 15); ctx.stroke();
+    text(ctx, 'Share', r.x + 128, r.y + r.h / 2 + 1, 28, '#fde68a', 'center', '800');
+  }
+
+  /** Preview of the before-and-after picture, with Share and Close. */
+  private cardHud(ctx: CanvasRenderingContext2D, card: HTMLCanvasElement) {
+    ctx.fillStyle = 'rgba(6,9,13,0.92)';
+    ctx.fillRect(-2000, -2000, W + 4000, H + 4000);
+    const h = 900, w = h * CARD_W / CARD_H;
+    const x = (W - w) / 2, y = 150;
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.6)';
+    ctx.shadowBlur = 24;
+    ctx.drawImage(card, x, y, w, h);
+    ctx.restore();
+    text(ctx, 'Show off your restoration!', W / 2, 108, 30, '#fde68a', 'center', '800');
+    button(ctx, CARD_SHARE, this.sharing ? '…' : 'Share', '#f59e0b');
+    button(ctx, CARD_CLOSE, 'Close', '#94a3b8');
+  }
+
+  /** Save the paint job (also called when leaving early from the options menu). */
+  finish() {
+    if (this.saved) return;
+    this.saved = true;
+    saveRestoredTruck(this.g.level.n, this.g.truck.exportRestored());
+  }
+
   hint() { return { text: 'Tap Back to start to restore it again' }; }
   next() { return 'Back to start'; }
   /** Back to the start screen, which now shows this restored truck. */
   onNext() {
+    this.finish();
     const t = this.g.truck;
-    t.root.rotation.y = 0;
-    t.stands.rotation.y = 0;
+    t.setTurn(0, 0, true);
     this.g.goto(0);
     return true;
   }

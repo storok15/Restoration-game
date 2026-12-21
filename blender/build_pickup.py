@@ -53,10 +53,12 @@ def body_base():
     # Open bed: no rear wall, the tailgate closes it.
     boolean(o, box('bedcut', (1.95, 1.8, 1.0), (-1.62, 0, 1.72)))
     # Wheel tubs inside the bed over the rear wheels.
+    # They run right into the bed sides so there's no gap down to the wheels.
     for sgn in (-1, 1):
-        tub = cyl('tub', 0.93, 0.32, (-WHEEL_X, sgn * 0.75, WHEEL_Z), segs=48)
-        boolean(tub, cyl('tub_in', 0.85, 0.5, (-WHEEL_X, sgn * 0.75, WHEEL_Z), segs=48))
-        boolean(tub, box('tub_keep', (2.2, 0.32, 0.8), (-WHEEL_X, sgn * 0.75, 1.6)), 'INTERSECT')
+        # A closed hump: hollow underneath for the wheel, with a solid inner side plate.
+        tub = cyl('tub', 0.93, 0.42, (-WHEEL_X, sgn * 0.78, WHEEL_Z), segs=48)
+        boolean(tub, cyl('tub_in', 0.85, 0.5, (-WHEEL_X, sgn * 0.9, WHEEL_Z), segs=48))
+        boolean(tub, box('tub_keep', (2.2, 0.42, 0.8), (-WHEEL_X, sgn * 0.78, 1.6)), 'INTERSECT')
         boolean(o, tub, 'UNION')
     # Bed floor between the tubs (the arch cuts took it out).
     boolean(o, box('bed_floor', (1.95, 1.24, 0.1), (-1.6, 0, 1.17)), 'UNION')
@@ -76,7 +78,9 @@ def body_base():
             boolean(o, box('seam', (0.02, 0.04, 0.9), (x, sgn * HALF_W, 1.52)))
     bevel(o, 0.04, 3, 35)
     apply_mods(o)
-    return o
+    # Raised ribs along the bed floor (joined on: a boolean union drops them on this shell).
+    ribs = [box('rib', (1.76, 0.07, 0.05), (-1.6, y, 1.235), bev=0.012) for y in (-0.42, -0.14, 0.14, 0.42)]
+    return join('body_shell', [o] + ribs)
 
 SIDE_WIN = [(-0.45, 2.1), (0.78, 2.1), (0.40, 2.64), (-0.45, 2.64)]
 shell = body_base()
@@ -108,7 +112,8 @@ GLASS['RW'] = pane('glass_RW', rw, empty('Rear_Window'))
 
 # ---------------------------------------------------------------- hollow cab
 
-CAB = [(-0.47, 2.0), (-0.47, 2.62), (-0.40, 2.68), (0.38, 2.68), (0.46, 2.62), (0.88, 2.04), (0.88, 2.0)]
+CAB_FLOOR = 1.62
+CAB = [(-0.47, CAB_FLOOR), (-0.47, 2.62), (-0.40, 2.68), (0.38, 2.68), (0.46, 2.62), (0.88, 2.04), (0.88, CAB_FLOOR)]
 CAB_HALF = 0.82
 
 def prism(name, pts, normal, out=0.06, depth=0.45, shrink=0.88):
@@ -137,32 +142,25 @@ boolean(shell, prism('rw_cut', rw, (-1, 0, 0)))
 boolean(shell, cab_cavity())
 
 def inside_cab(c, tol=0.012):
+    """Whether a face center lies on or inside the cab cavity."""
     if abs(c.y) > CAB_HALF + tol:
         return False
     n = len(CAB)
     for i in range(n):
         (x0, z0), (x1, z1) = CAB[i], CAB[(i + 1) % n]
+        # Polygon is clockwise in (x, z); outside if left of any edge by more than tol.
         ex, ez = x1 - x0, z1 - z0
         L = math.hypot(ex, ez)
         if (ex * (c.z - z0) - ez * (c.x - x0)) / L > tol:
             return False
     return True
 
-select_only(shell)
-bpy.ops.object.mode_set(mode='EDIT')
-bpy.ops.mesh.select_mode(type='FACE')
-bpy.ops.mesh.select_all(action='DESELECT')
-bpy.ops.object.mode_set(mode='OBJECT')
-for poly in shell.data.polygons:
-    poly.select = inside_cab(poly.center)
-print('CAB FACES', sum(1 for p in shell.data.polygons if p.select), len(shell.data.polygons))
-bpy.ops.object.mode_set(mode='EDIT')
-bpy.ops.mesh.separate(type='SELECTED')
-bpy.ops.object.mode_set(mode='OBJECT')
-interior = [o for o in bpy.context.selected_objects if o != shell][0]
-interior.name = 'body_interior'
-interior.data.materials.clear()
-interior.data.materials.append(M['cabin'])
+interior = split_cabin(shell, inside_cab)
+# A bench seat, dashboard and steering wheel, so the cab isn't an empty box.
+furn = cab_furniture(CAB_FLOOR, seat_x=(-0.4, 0.08), back_x=(-0.44, -0.3), seat_top=1.92, back_top=2.4,
+                     dash=(0.56, 0.84, 2.08), wheel=(0.4, 0.4, 2.15), half=0.72)
+interior = join('body_interior', [interior] + furn)
+interior.parent = BODY
 
 # Body trim that stays on the body.
 trim = []
@@ -233,9 +231,9 @@ RAIL_Y, RAIL_Z = 0.55, 0.98
 frame = []
 for sgn in (-1, 1):
     frame.append(box('rail', (4.9, 0.16, 0.2), (0, sgn * RAIL_Y, RAIL_Z), bev=0.02))
-    # Body mounts: the body screws go through the lower doors into these brackets.
-    frame.append(box('body_mount', (0.7, 0.05, 0.3), (0.2, sgn * 0.875, 1.23), bev=0.01))
-    frame.append(box('body_mount_tab', (0.7, 0.3, 0.05), (0.2, sgn * 0.75, 1.055), bev=0.01))
+    # Body mounts: the body screws go up from under the rail, through these pads, into the body floor.
+    for x in (-0.6, 0.4):
+        frame.append(box('body_mount', (0.24, 0.22, 0.04), (x, sgn * RAIL_Y, RAIL_Z - 0.12), bev=0.01))
 for x in (-1.95, -0.25, 1.95):
     frame.append(box('cross', (0.12, 1.1, 0.12), (x, 0, RAIL_Z), bev=0.02))
 for x in (-WHEEL_X, WHEEL_X):

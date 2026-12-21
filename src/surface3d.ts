@@ -27,6 +27,8 @@ export class Surface3D {
   private old: Uint8Array | null;
   private paintA: Uint8Array;
   private paintRGB: Uint8Array;
+  /** How metallic (metal-flake) the paint is. */
+  private paintM: Uint8Array;
   private img: Uint8Array;
   private orm: Uint8Array;
   readonly map: THREE.DataTexture;
@@ -64,6 +66,7 @@ export class Surface3D {
     this.rust = new Uint8Array(N);
     this.paintA = new Uint8Array(N);
     this.paintRGB = new Uint8Array(N * 3);
+    this.paintM = new Uint8Array(N);
     this.old = opts.oldPaint ? new Uint8Array(N) : null;
     this.oldRGB = opts.oldPaint ? new Uint8Array(N * 3) : null;
     const oc = opts.oldPaint ? hexRgb(opts.oldPaint) : [0, 0, 0];
@@ -251,8 +254,9 @@ export class Surface3D {
     });
   }
 
-  spray(c: THREE.Vector3, n: THREE.Vector3, r: number, strength: number, hex: string) {
+  spray(c: THREE.Vector3, n: THREE.Vector3, r: number, strength: number, hex: string, metallic = false) {
     const [cr, cg, cb] = hexRgb(hex);
+    const cm = metallic ? 255 : 0;
     this.forEachNear(c, n, r, (i, f) => {
       const a0 = this.paintA[i] / 255;
       const k = strength * f;
@@ -262,15 +266,50 @@ export class Surface3D {
       this.paintRGB[i * 3] += (cr - this.paintRGB[i * 3]) * ww;
       this.paintRGB[i * 3 + 1] += (cg - this.paintRGB[i * 3 + 1]) * ww;
       this.paintRGB[i * 3 + 2] += (cb - this.paintRGB[i * 3 + 2]) * ww;
+      this.paintM[i] += (cm - this.paintM[i]) * ww;
       this.paintA[i] = Math.min(255, a1 * 255 + 0.5);
       this.touch(i);
     });
   }
 
+  /**
+   * Spray through a stencil: a w×h decal centered on c (part-local), laid flat on the surface
+   * facing n, with `right` and `up` giving its orientation. Returns how many texels it covered.
+   */
+  stamp(
+    c: THREE.Vector3, n: THREE.Vector3, right: THREE.Vector3, up: THREE.Vector3,
+    w: number, h: number, mask: { a: Uint8ClampedArray; w: number; h: number }, hex: string, metallic = false,
+  ): number {
+    const [cr, cg, cb] = hexRgb(hex);
+    const cm = metallic ? 255 : 0;
+    let count = 0;
+    const depth = Math.min(w, h) * 0.6;
+    this.forEachNear(c, n, 0.5 * Math.hypot(w, h), (i) => {
+      if (this.nrm[i * 3] * n.x + this.nrm[i * 3 + 1] * n.y + this.nrm[i * 3 + 2] * n.z < 0.3) return;
+      const dx = this.pos[i * 3] - c.x, dy = this.pos[i * 3 + 1] - c.y, dz = this.pos[i * 3 + 2] - c.z;
+      if (Math.abs(dx * n.x + dy * n.y + dz * n.z) > depth) return;
+      const u = (dx * right.x + dy * right.y + dz * right.z) / w + 0.5;
+      const v = 0.5 - (dx * up.x + dy * up.y + dz * up.z) / h;
+      if (u < 0 || u >= 1 || v < 0 || v >= 1) return;
+      const a = mask.a[Math.floor(v * mask.h) * mask.w + Math.floor(u * mask.w)] / 255;
+      if (a <= 0) return;
+      // On bare metal the decal takes its own color; over paint it covers by the stencil's alpha.
+      const k = this.paintA[i] === 0 ? 1 : a;
+      this.paintRGB[i * 3] += (cr - this.paintRGB[i * 3]) * k;
+      this.paintRGB[i * 3 + 1] += (cg - this.paintRGB[i * 3 + 1]) * k;
+      this.paintRGB[i * 3 + 2] += (cb - this.paintRGB[i * 3 + 2]) * k;
+      this.paintM[i] += (cm - this.paintM[i]) * k;
+      this.paintA[i] = Math.max(this.paintA[i], Math.round(a * 255));
+      this.touch(i);
+      count++;
+    });
+    return count;
+  }
+
   // ---------- save / load ----------
 
   /** The player's work as two lossless PNGs: paint colour, then paint / rust / old-paint amounts. */
-  exportLayers(): [string, string] {
+  exportLayers(): string[] {
     const n = this.size, N = n * n;
     const c = document.createElement('canvas');
     c.width = c.height = n;
@@ -278,9 +317,12 @@ export class Surface3D {
     const img = ctx.createImageData(n, n);
     const d = img.data;
     const out: string[] = [];
-    for (let pass = 0; pass < 2; pass++) {
+    const metal = this.paintM.some((v) => v > 0);
+    for (let pass = 0; pass < (metal ? 3 : 2); pass++) {
       for (let i = 0; i < N; i++) {
-        if (pass === 0) {
+        if (pass === 2) {
+          d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = this.paintM[i];
+        } else if (pass === 0) {
           d[i * 4] = this.paintRGB[i * 3]; d[i * 4 + 1] = this.paintRGB[i * 3 + 1]; d[i * 4 + 2] = this.paintRGB[i * 3 + 2];
         } else {
           d[i * 4] = this.paintA[i]; d[i * 4 + 1] = this.rust[i]; d[i * 4 + 2] = this.old ? this.old[i] : 0;
@@ -290,11 +332,11 @@ export class Surface3D {
       ctx.putImageData(img, 0, 0);
       out.push(c.toDataURL('image/png'));
     }
-    return [out[0], out[1]];
+    return out;
   }
 
   /** Restore layers saved by exportLayers. */
-  async importLayers(urls: [string, string]) {
+  async importLayers(urls: string[]) {
     const n = this.size;
     const read = async (url: string) => {
       const im = new Image();
@@ -307,13 +349,14 @@ export class Surface3D {
       ctx.drawImage(im, 0, 0);
       return ctx.getImageData(0, 0, n, n).data;
     };
-    const [p, m] = await Promise.all([read(urls[0]), read(urls[1])]);
+    const [p, m, mm] = await Promise.all(urls.slice(0, 3).map(read));
     for (let i = 0; i < n * n; i++) {
       if (!this.kind[i]) continue;
       this.paintRGB[i * 3] = p[i * 4]; this.paintRGB[i * 3 + 1] = p[i * 4 + 1]; this.paintRGB[i * 3 + 2] = p[i * 4 + 2];
       this.paintA[i] = m[i * 4];
       this.rust[i] = m[i * 4 + 1];
       if (this.old) this.old[i] = m[i * 4 + 2];
+      this.paintM[i] = mm ? mm[i * 4] : 0;
       this.touch(i);
     }
     this.uploadT = 0;
@@ -336,7 +379,13 @@ export class Surface3D {
     };
     mix(this.rust[i] / 255, this.rustRGB[i * 3], this.rustRGB[i * 3 + 1], this.rustRGB[i * 3 + 2], 0.95, 0.25);
     if (this.old && this.oldRGB) mix(this.old[i] / 255, this.oldRGB[i * 3], this.oldRGB[i * 3 + 1], this.oldRGB[i * 3 + 2], 0.7, 0.0);
-    mix(this.paintA[i] / 255, this.paintRGB[i * 3], this.paintRGB[i * 3 + 1], this.paintRGB[i * 3 + 2], 0.38, 0.05);
+    const pm = this.paintM[i] / 255;
+    if (pm > 0) {
+      // Metal flake: glossier, metallic, and each texel's flake catches the light a little differently.
+      const fl = 1 + (hash3(i % 977, Math.floor(i / 977), 7) - 0.5) * 0.28 * pm;
+      const pr = Math.min(255, this.paintRGB[i * 3] * fl), pg = Math.min(255, this.paintRGB[i * 3 + 1] * fl), pb = Math.min(255, this.paintRGB[i * 3 + 2] * fl);
+      mix(this.paintA[i] / 255, pr, pg, pb, 0.38 - 0.16 * pm, 0.05 + 0.8 * pm);
+    } else mix(this.paintA[i] / 255, this.paintRGB[i * 3], this.paintRGB[i * 3 + 1], this.paintRGB[i * 3 + 2], 0.38, 0.05);
     this.img[i * 4] = r; this.img[i * 4 + 1] = g; this.img[i * 4 + 2] = b; this.img[i * 4 + 3] = 255;
     this.orm[i * 4] = 255; this.orm[i * 4 + 1] = rough * 255; this.orm[i * 4 + 2] = metal * 255; this.orm[i * 4 + 3] = 255;
   }

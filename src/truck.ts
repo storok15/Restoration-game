@@ -3,11 +3,13 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { Surface3D } from './surface3d';
-import { dish, jackStand, screwdriver, screwMats } from './three/models';
+import { dish, screwdriver, screwMats } from './three/models';
 import { World } from './three/world';
+import { damp } from './util';
 
 /** Saved surface layers of a restored truck, by part id. */
-export type RestoredTruck = Record<string, [string, string]>;
+/** Per scrubbable mesh: paint color, layer amounts, and (if any paint is metallic) the metal-flake amount, as PNGs. */
+export type RestoredTruck = Record<string, string[]>;
 
 export type V3 = [number, number, number];
 
@@ -25,7 +27,11 @@ export interface PieceSpec {
   tex?: number;
   oldPaint?: boolean;
   wheel?: boolean;
-  /** The frame stays on the stands. */
+  /** Wheels of their own size (the tractor's): scale, hub face and axle end, instead of the truck's. */
+  wheelK?: number;
+  hubFace?: number;
+  axleEnd?: number;
+  /** The frame stays on the truck. */
   frame?: boolean;
   /** Mounted on this piece: it must come off first and go back after it. */
   on?: string;
@@ -53,11 +59,12 @@ export interface TruckSpec {
   /** Wheel hub screws: hub face (local z) and axle end (|z| on the frame). */
   hub: { face: number; axleEnd: number };
   wheelK: number;
-  stands: { at: [number, number][]; height: number };
-  /** Paint stripping: these parts, laid out for the camera. */
-  strip: { layout: { id: string; x: number; y: number; rot?: number }[]; frame: [number, number, number] };
+  /** Paint stripping: these parts, one at a time (turned by rot to start), held at about this height. */
+  strip: { layout: { id: string; rot?: number }[]; height: number };
   /** Instruction while mounted pieces are still on. */
   popText: string;
+  /** What the player calls it in messages (default "truck"). */
+  noun?: string;
   /** Light bar with lamps lamp_0.. on the given piece; these start broken. */
   lamps?: { piece: string; broken: number[] };
 }
@@ -102,11 +109,23 @@ export interface Screw {
   progress: number;
   spin: number;
   dishSpot: THREE.Vector3;
+  /** The piece it screws into: that piece can't come off while the screw is in. */
+  mate?: string;
 }
 
 export const DISH_POS = new THREE.Vector3(2.65, 0, 2.55);
 const BACK_OUT = 0.24;
 
+/** How far the truck can be tipped: toward the camera to see underneath (+), or to see the roof (-). */
+export const TILT_MAX = 1.85;
+const TILT_MIN = -0.45;
+/** Tilt that shows the underside well. */
+export const TILT_UNDER = 1.6;
+/** Top of the turntable: the turned truck is lifted so nothing goes below it. */
+const TURNTABLE_TOP = 0.03;
+
+const turntableMat = new THREE.MeshStandardMaterial({ color: '#3a3f47', roughness: 0.45, metalness: 0.7 });
+const turntableRingMat = new THREE.MeshStandardMaterial({ color: '#9aa3ad', roughness: 0.3, metalness: 0.9 });
 const brokenLampMat = new THREE.MeshStandardMaterial({ color: '#2b2a28', roughness: 0.85, metalness: 0.1 });
 const holeMat = new THREE.MeshStandardMaterial({ color: '#050505', roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
 const holeRimMat = new THREE.MeshStandardMaterial({ color: '#2a2622', roughness: 0.7, metalness: 0.4, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
@@ -130,6 +149,13 @@ function decodeDataUrl(url: string): ArrayBuffer {
   return out.buffer;
 }
 
+/** A freshly painted part: the texture's own metal and roughness, under a glossy clear coat. */
+export function paintedFinish(mat: THREE.MeshPhysicalMaterial) {
+  mat.metalness = 1;
+  mat.roughness = 0.6;
+  mat.clearcoat = 1;
+}
+
 export class Truck {
   nodes: Record<string, Node> = {};
   pieces: Record<string, Piece> = {};
@@ -140,9 +166,19 @@ export class Truck {
   readonly movable: string[];
   readonly wheelIds: string[];
   readonly frameId: string;
+  /** The assembled truck. It turns on the turntable about `pivot` (see spin). */
   readonly root = new THREE.Group();
+  /** Parts lying on the bench (they stay put when the truck turns). */
+  readonly bench = new THREE.Group();
+  /** Where the player wants the truck turned: yaw spins it, tilt tips it toward the camera. */
+  readonly turnGoal = { yaw: 0, tilt: 0 };
+  private turnNow = { yaw: 0, tilt: 0 };
+  private pivot = new THREE.Vector3();
+  /** Corners of every mesh's bounding box (truck frame), by piece, to keep the turned truck above the bench. */
+  private hull: { id: string; p: THREE.Vector3 }[] = [];
   readonly driver = screwdriver();
-  readonly stands = new THREE.Group();
+  /** Turntable on the bench that the truck sits on; it only spins. */
+  readonly turntable = new THREE.Group();
   private trim: { mat: THREE.MeshStandardMaterial; color: THREE.Color; rough: number }[] = [];
   private screwTemplate!: THREE.Object3D;
   private dish!: THREE.Object3D;
@@ -154,7 +190,7 @@ export class Truck {
   }
 
   private constructor(readonly world: World, readonly spec: TruckSpec, scene: THREE.Object3D, seed: number) {
-    world.scene.add(this.root);
+    world.scene.add(this.root, this.bench);
     scene.traverse((o) => {
       if (o instanceof THREE.Mesh) { o.castShadow = true; o.receiveShadow = true; }
     });
@@ -210,13 +246,21 @@ export class Truck {
     d.position.copy(DISH_POS);
     world.scene.add(d);
     this.dish = d;
-    for (const [x, z] of spec.stands.at) {
-      const s = jackStand();
-      s.position.set(x, 0, z);
-      s.scale.y = spec.stands.height / 1.48;
-      this.stands.add(s);
-    }
-    world.scene.add(this.stands);
+    // The truck sits on its wheels on a turntable, so it is clear the truck spins on the bench.
+    this.pivot = new THREE.Box3().setFromObject(this.root).getCenter(new THREE.Vector3());
+    const reach = Math.max(...this.wheelIds.map((id) => {
+      const n = this.pieces[id];
+      const c = n.home.clone().add(n.center.clone().applyQuaternion(n.homeQuat));
+      return Math.hypot(c.x - this.pivot.x, c.z - this.pivot.z);
+    })) + 0.3;
+    const plate = new THREE.Mesh(new THREE.CylinderGeometry(reach, reach + 0.04, 0.03, 64), turntableMat);
+    plate.position.set(this.pivot.x, 0.005, this.pivot.z);
+    plate.receiveShadow = true;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(reach * 0.7, 0.025, 6, 48), turntableRingMat);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(this.pivot.x, 0.022, this.pivot.z);
+    this.turntable.add(plate, ring);
+    world.scene.add(this.turntable);
 
     this.driver.visible = false;
     this.driver.scale.setScalar(1.5);
@@ -227,10 +271,12 @@ export class Truck {
     // One screw in each hub (wheels are modeled with their outer face toward local +z), into the axle end.
     for (const id of this.wheelIds) {
       const g = this.pieces[id].group;
-      const local = new THREE.Vector3(0, 0, spec.hub.face);
+      const ps = this.pieces[id].spec;
+      const local = new THREE.Vector3(0, 0, ps.hubFace ?? spec.hub.face);
       const hub = local.clone().applyQuaternion(g.quaternion).add(g.position);
-      this.addScrew(id, local, new THREE.Vector3(0, 0, 1), { part: this.frameId, at: new THREE.Vector3(hub.x, hub.y, Math.sign(hub.z) * (spec.hub.axleEnd + 0.004)) });
+      this.addScrew(id, local, new THREE.Vector3(0, 0, 1), { part: this.frameId, at: new THREE.Vector3(hub.x, hub.y, Math.sign(hub.z) * ((ps.axleEnd ?? spec.hub.axleEnd) + 0.004)) });
     }
+    this.buildHull();
   }
 
   private makeNode(ps: PieceSpec, scene: THREE.Object3D, seed: number) {
@@ -255,6 +301,9 @@ export class Truck {
   /** Broken lamps still to replace. */
   brokenLamps() { return this.lamps.filter((l) => l.broken); }
 
+  /** Make the broken lamps glow red (0 = off), so they stand out. */
+  glowBroken(a: number) { brokenLampMat.emissive.setRGB(0.9 * a, 0.08 * a, 0.02 * a); }
+
   /** Swap a broken lamp for a new one. */
   fixLamp(l: Lamp) {
     l.broken = false;
@@ -273,7 +322,7 @@ export class Truck {
       o.material = o.userData.recess ? screwMats.slot : screwMats.rusty;
       o.castShadow = true;
     });
-    const s: Screw = { mesh, part, local, axis, state: 'in', progress: 0, spin: 0, dishSpot: new THREE.Vector3() };
+    const s: Screw = { mesh, part, local, axis, state: 'in', progress: 0, spin: 0, dishSpot: new THREE.Vector3(), mate: mate?.part };
     const i = this.screws.length;
     const a = i * 2.4, r = 0.08 + (i % 4) * 0.08;
     s.dishSpot.set(DISH_POS.x + Math.cos(a) * r, 0.08 + i * 0.004, DISH_POS.z + Math.sin(a) * r);
@@ -289,6 +338,81 @@ export class Truck {
     this.poseScrew(s);
     this.screws.push(s);
   }
+
+  /** Turn the truck by a drag: sideways spins it, up tips it toward you to see underneath. */
+  spin(dx: number, dy: number) {
+    this.turnGoal.yaw += dx * 0.008;
+    this.turnGoal.tilt = THREE.MathUtils.clamp(this.turnGoal.tilt - dy * 0.006, TILT_MIN, TILT_MAX);
+  }
+
+  /** Set the turn; `snap` jumps straight there instead of easing. */
+  setTurn(yaw: number, tilt: number, snap = false) {
+    this.turnGoal.yaw = yaw;
+    this.turnGoal.tilt = tilt;
+    if (snap) { this.turnNow = { yaw, tilt }; this.applyTurn(); }
+  }
+
+  /** Turn so a side of the truck (a direction in the truck's own frame) faces the camera. */
+  showSide(n: THREE.Vector3) {
+    if (n.y < -0.6) { this.turnGoal.tilt = TILT_UNDER; return; }
+    this.turnGoal.tilt = 0;
+    if (Math.hypot(n.x, n.z) < 0.3) return;
+    const want = this.world.goal.yaw - Math.atan2(n.x, n.z);
+    this.turnGoal.yaw = want + Math.PI * 2 * Math.round((this.turnGoal.yaw - want) / (Math.PI * 2));
+  }
+
+  /** Direction in the truck's own frame from its middle toward a point in that frame. */
+  sideOf(p: THREE.Vector3) { return p.clone().sub(this.pivot); }
+
+  /** A screw's outward axis in the truck's own frame. */
+  screwAxisTruck(s: Screw) {
+    const p = this.pieces[s.part];
+    return s.axis.clone().applyQuaternion(p.removed ? p.homeQuat : p.group.quaternion);
+  }
+
+  private buildHull() {
+    this.root.updateMatrixWorld(true);
+    for (const [id, n] of Object.entries(this.pieces)) {
+      n.group.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        o.geometry.computeBoundingBox();
+        const b = o.geometry.boundingBox!;
+        for (let i = 0; i < 8; i++) {
+          const c = new THREE.Vector3(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z);
+          this.hull.push({ id, p: c.applyMatrix4(o.matrixWorld) });
+        }
+      });
+    }
+  }
+
+  private applyTurn() {
+    const { yaw, tilt } = this.turnNow;
+    // Tip about the camera's horizontal axis, so it always rolls toward or away from the player.
+    const cy = this.world.view.yaw;
+    const right = new THREE.Vector3(Math.cos(cy), 0, -Math.sin(cy));
+    const qYaw = new THREE.Quaternion().setFromAxisAngle(up, yaw);
+    const q = new THREE.Quaternion().setFromAxisAngle(right, -tilt).multiply(qYaw);
+    this.root.quaternion.copy(q);
+    this.root.position.copy(this.pivot).sub(this.pivot.clone().applyQuaternion(q));
+    // Lift it just enough that no part on the truck dips below the turntable.
+    let low = Infinity;
+    const v = new THREE.Vector3();
+    for (const h of this.hull) {
+      if (this.pieces[h.id].removed) continue;
+      low = Math.min(low, v.copy(h.p).applyQuaternion(q).y);
+    }
+    if (low < Infinity) this.root.position.y += Math.max(0, TURNTABLE_TOP - (low + this.root.position.y));
+    // The turntable only spins.
+    const flatPivot = new THREE.Vector3(this.pivot.x, 0, this.pivot.z);
+    this.turntable.quaternion.copy(qYaw);
+    this.turntable.position.copy(flatPivot).sub(flatPivot.clone().applyQuaternion(qYaw));
+  }
+
+  /** Lay a piece in the bench group, keeping where it is in the world. */
+  toBench(id: string) { this.bench.attach(this.pieces[id].group); }
+
+  /** Put a piece back in the truck, keeping where it is in the world. */
+  toTruck(id: string) { this.root.attach(this.pieces[id].group); }
 
   /** Places a screw in/out of its hole according to its progress (0 = fully in). */
   poseScrew(s: Screw) {
@@ -365,13 +489,22 @@ export class Truck {
   /** Show a truck the player restored earlier: their paint job, clean trim and shiny screws. */
   async importRestored(d: RestoredTruck) {
     await Promise.all(Object.entries(this.nodes).map(([id, n]) => (d[id] ? n.surf.importLayers(d[id]) : undefined)));
+    for (const n of Object.values(this.nodes)) paintedFinish(n.mat);
     this.setTrimClean(true);
     this.setScrewsShiny(true);
+    // A restored truck has all its lamps working.
+    for (const l of this.lamps) { l.broken = false; l.mesh.material = this.lampMat!; }
+  }
+
+  /** Show the truck on its own under `parent` (a trophy shelf): no dish, turntable or tools. */
+  mountForDisplay(parent: THREE.Object3D) {
+    for (const o of [this.bench, this.dish, this.turntable, this.driver]) o.removeFromParent();
+    parent.add(this.root);
   }
 
   /** Take this truck out of the scene (before building a fresh rusty one). */
   dispose() {
-    const objs: THREE.Object3D[] = [this.root, this.dish, this.stands, this.driver, ...this.screws.map((s) => s.mesh)];
+    const objs: THREE.Object3D[] = [this.root, this.bench, this.dish, this.turntable, this.driver, ...this.screws.map((s) => s.mesh)];
     for (const o of objs) {
       o.removeFromParent();
       o.traverse((m) => { if (m instanceof THREE.Mesh) m.geometry.dispose(); });
@@ -395,9 +528,13 @@ export class Truck {
   /** Push changed texture texels to the GPU. */
   refresh(dt: number) {
     for (const n of Object.values(this.nodes)) n.surf.update(dt);
+    const k = damp(9, dt), now = this.turnNow, goal = this.turnGoal;
+    now.yaw += (goal.yaw - now.yaw) * k;
+    now.tilt += (goal.tilt - now.tilt) * k;
+    this.applyTurn();
   }
 
-  /** Move a node so its visual center lands on `c` (world, root is at origin). */
+  /** Move a node so its visual center lands on `c` (world; the truck must be unturned). */
   placeCenter(id: string, c: THREE.Vector3, dur = 0.8, height = 0.6) {
     const n = this.pieces[id];
     const to = c.clone().sub(n.center.clone().applyQuaternion(n.group.quaternion));
@@ -406,12 +543,65 @@ export class Truck {
   }
 
   /** Pose that lays a piece on the bench; wheels stack, `slot` counts from the bottom. */
+  private grabs = new Map<string, THREE.Vector3>();
+
+  /**
+   * A point on the piece itself near its middle (group space), for hints to point at and taps to
+   * hit: the middle of a piece's box can be in thin air (a seat on a spring, a steering wheel).
+   */
+  grabPoint(id: string): THREE.Vector3 {
+    let p = this.grabs.get(id);
+    if (p) return p.clone();
+    const pc = this.pieces[id], g = pc.group;
+    g.updateMatrixWorld(true);
+    const inv = g.matrixWorld.clone().invert();
+    const v = new THREE.Vector3(), m = new THREE.Matrix4();
+    let best = Infinity;
+    p = pc.center.clone();
+    g.traverse((o) => {
+      if (!(o instanceof THREE.Mesh) || o.name === 'screw_hole' || this.screws.some((s) => s.mesh === o || s.mesh.children.includes(o))) return;
+      m.multiplyMatrices(inv, o.matrixWorld);
+      const pos = o.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i += 3) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(m);
+        const d = v.distanceToSquared(pc.center);
+        if (d < best) { best = d; p!.copy(v); }
+      }
+    });
+    this.grabs.set(id, p);
+    return p.clone();
+  }
+
+  /** Scale of a wheel (its own, or the truck's). */
+  wheelK(id: string) {
+    return this.pieces[id].spec.wheelK ?? this.spec.wheelK;
+  }
+
+  /**
+   * Pose of a wheel in its pile on the bench: on top of the wheels before it in `stack` that share
+   * its bench spot (wheels of different sizes can have different piles).
+   */
+  stackPose(stack: string[], id: string) {
+    const b = this.pieces[id].spec.bench;
+    const pose = this.restPose(id, b.x, b.z, b.q);
+    for (const w of stack.slice(0, Math.max(0, stack.indexOf(id)))) {
+      const o = this.pieces[w].spec.bench;
+      if (o.x === b.x && o.z === b.z) pose.pos.y += this.restPose(w, o.x, o.z, o.q).h;
+    }
+    return pose;
+  }
+
   benchPose(id: string, slot = 0): { pos: THREE.Vector3; quat: THREE.Quaternion } {
     const b = this.pieces[id].spec.bench;
+    return this.restPose(id, b.x, b.z, b.q, slot);
+  }
+
+  /** Pose that rests a piece on the bench at (x, z), turned by q; `slot` stacks it on copies of itself. */
+  restPose(id: string, x: number, z: number, q: THREE.Quaternion, slot = 0): { pos: THREE.Vector3; quat: THREE.Quaternion; h: number } {
     const g = this.pieces[id].group;
     const keepP = g.position.clone(), keepQ = g.quaternion.clone();
     g.position.set(0, 0, 0);
-    g.quaternion.copy(b.q);
+    g.quaternion.copy(q);
     g.updateMatrixWorld(true);
     const box = new THREE.Box3();
     g.traverse((o) => {
@@ -424,7 +614,7 @@ export class Truck {
     g.updateMatrixWorld(true);
     const c = box.getCenter(new THREE.Vector3());
     const h = box.max.y - box.min.y;
-    return { pos: new THREE.Vector3(b.x - c.x, -box.min.y + slot * h, b.z - c.z), quat: b.q.clone() };
+    return { pos: new THREE.Vector3(x - c.x, -box.min.y + slot * h, z - c.z), quat: q.clone(), h };
   }
 
   /** Fly a piece to a pose (position arc plus turn). */

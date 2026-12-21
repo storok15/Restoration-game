@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import type { Game, Hint, Ptr, Stage } from '../game';
+import { DECALS, decalMask, drawDecal } from '../decals';
 import { extraColors, owns } from '../save';
 import { blastCabinet, blastGun, boothAirbrush, hanger } from '../three/chamber';
-import { Node } from '../truck';
-import { progressBar, text, W } from '../ui';
+import { Node, paintedFinish } from '../truck';
+import { sparkle, lock } from '../icons';
+import { inRect, progressBar, Rect, text, W } from '../ui';
 import { clamp, damp, dist } from '../util';
 import { frameTruck } from './apart';
 import { COLORS, findSpot, swatchPos } from './scrub';
@@ -14,6 +16,14 @@ type BoothJob = 'blast' | 'paint';
 const CH = new THREE.Vector3(0, 40, -60);
 const PASS = 0.85;
 const FLIP_BTN = { x: 92, y: 1166 };
+const DECAL_BTN = { x: W - 92, y: 1166 };
+/** Metallic finish toggle (bought in the shop). */
+const METAL_PILL: Rect = { x: 24, y: 244, w: 196, h: 58 };
+/** Decal picker: a column of tiles down the right edge of the booth view. */
+const TILE = 74;
+const tilePos = (i: number) => ({ x: W - 58, y: 292 + i * (TILE + 12) });
+const DECAL_SIZES = [0.65, 1, 1.45];
+const SIZE_NAMES = ['S', 'M', 'L'];
 const WINDOW = { x: 14, y: 238, w: 692, h: 750 };
 
 const JOBS = {
@@ -62,6 +72,11 @@ export class BoothStage implements Stage {
   private colors = [...COLORS, ...extraColors()];
   private color = COLORS[0];
   private swatchR = 28;
+  private decalMode = false;
+  private decal = 0;
+  private decalSize = 1;
+  private decalsPlaced = 0;
+  private metallic = false;
 
   constructor(private g: Game, private job: BoothJob) {
     this.cfg = JOBS[job];
@@ -84,7 +99,7 @@ export class BoothStage implements Stage {
     this.room.position.copy(CH);
     w.scene.add(this.room, this.tool, this.table);
     for (const pc of Object.values(t.pieces)) pc.group.visible = false;
-    t.stands.visible = false;
+    t.turntable.visible = false;
     this.enter(0);
     this.yaw = this.goalYaw;
     this.lift = 0;
@@ -123,7 +138,7 @@ export class BoothStage implements Stage {
 
   private finishPart(n: Node) {
     if (this.job === 'blast') { n.mat.metalness = 0.55; n.mat.roughness = 0.4; }
-    else { n.mat.metalness = 0.15; n.mat.roughness = 0.35; n.mat.clearcoat = 1; }
+    else paintedFinish(n.mat);
   }
 
   /** The part sits on the turntable at the booth center. */
@@ -166,6 +181,7 @@ export class BoothStage implements Stage {
   }
 
   instruction() {
+    if (this.decalMode) return `Tap the part to add ${DECALS[this.decal].name}`;
     if (this.progress >= 0.995) return this.idx < this.order.length - 1 ? 'Spotless! Tap Next part.' : 'All parts done!';
     if (this.job === 'paint' && this.progress === 0 && this.idx === 0) return 'Pick a color, then airbrush the body';
     return `${this.cfg.verb} the ${this.cur.spec.name} ${this.cfg.goal}`;
@@ -190,6 +206,39 @@ export class BoothStage implements Stage {
       return true;
     }
     if (this.job === 'paint') {
+      if (inRect(p, METAL_PILL)) {
+        if (!owns('metallic-finish')) {
+          this.g.sfx.clunk();
+          this.g.toast('Metallic Finish is in the shop (earn 5 stars first)');
+        } else {
+          this.metallic = !this.metallic;
+          if (this.cupPaint) {
+            this.cupPaint.metalness = this.metallic ? 0.9 : 0;
+            this.cupPaint.roughness = this.metallic ? 0.25 : 0.5;
+          }
+          this.g.sfx.pick();
+          this.g.toast(this.metallic ? 'Metallic paint: sparkly metal flake!' : 'Regular gloss paint');
+        }
+        return true;
+      }
+      if (dist(p, DECAL_BTN) < 52) {
+        this.decalMode = !this.decalMode;
+        this.g.sfx.pick();
+        if (this.decalMode && !this.decalsPlaced) this.g.toast('Pick a decal and a color, then tap the part');
+        return true;
+      }
+      if (this.decalMode) {
+        for (let i = 0; i < DECALS.length; i++) {
+          const c = tilePos(i);
+          if (Math.abs(p.x - c.x) < TILE / 2 + 4 && Math.abs(p.y - c.y) < TILE / 2 + 4) {
+            // Tapping the chosen decal again changes its size.
+            if (this.decal === i) this.decalSize = (this.decalSize + 1) % DECAL_SIZES.length;
+            this.decal = i;
+            this.g.sfx.pick();
+            return true;
+          }
+        }
+      }
       for (let i = 0; i < this.colors.length; i++) {
         if (dist(p, swatchPos(i, this.colors.length)) < this.swatchR + 6) {
           this.color = this.colors[i];
@@ -198,6 +247,15 @@ export class BoothStage implements Stage {
           return true;
         }
       }
+    }
+    if (this.decalMode) {
+      if (this.stickDecal(p)) {
+        this.working = true;
+        this.g.sfx.hiss('spray');
+        return true;
+      }
+      this.rotating = p;
+      return true;
     }
     if (this.stampAt(p)) {
       this.working = true;
@@ -211,6 +269,7 @@ export class BoothStage implements Stage {
   }
 
   move(p: Ptr) {
+    if (this.working && this.decalMode) return;
     if (this.working && this.last) {
       const d = Math.hypot(p.cx - this.last.cx, p.cy - this.last.cy);
       const n = Math.max(1, Math.ceil(d / 6));
@@ -249,7 +308,7 @@ export class BoothStage implements Stage {
       n.surf.erase(['old', 'rust'], lp, hit.face.normal, r, strength);
     } else {
       if (owns('wide-nozzle')) r *= 1.3;
-      n.surf.spray(lp, hit.face.normal, r, strength, this.color);
+      n.surf.spray(lp, hit.face.normal, r, strength, this.color, this.metallic);
     }
     this.dirty = true;
     this.hasHit = true;
@@ -257,6 +316,33 @@ export class BoothStage implements Stage {
     this.hitN.copy(hit.face.normal).transformDirection(n.mesh.matrixWorld);
     if (this.hitN.dot(this.g.world.camera.position.clone().sub(hit.point)) < 0) this.hitN.negate();
     this.spray(true);
+    return true;
+  }
+
+  /** Spray the chosen decal through its stencil where the player tapped, upright on screen. */
+  private stickDecal(p: Ptr): boolean {
+    const n = this.cur, mesh = n.mesh;
+    const hit = this.g.world.pick(p.cx, p.cy, [mesh]);
+    if (!hit || !hit.face) { this.hasHit = false; return false; }
+    const cam = this.g.world.camera;
+    const lp = mesh.worldToLocal(hit.point.clone());
+    const nrm = hit.face.normal.clone();
+    const camLocal = mesh.worldToLocal(cam.position.clone());
+    if (nrm.dot(camLocal.sub(lp)) < 0) nrm.negate();
+    const inv = mesh.matrixWorld.clone().invert();
+    const right = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0).transformDirection(inv);
+    right.addScaledVector(nrm, -right.dot(nrm)).normalize();
+    const up = nrm.clone().cross(right).normalize();
+    const d = DECALS[this.decal];
+    const h = clamp(this.R * 0.3, 0.2, 0.75) * DECAL_SIZES[this.decalSize] / mesh.matrixWorld.getMaxScaleOnAxis();
+    const w = h * d.aspect;
+    if (!n.surf.stamp(lp, nrm, right, up, w, h, decalMask(d), this.color, this.metallic)) return false;
+    this.decalsPlaced++;
+    this.dirty = true;
+    this.hasHit = true;
+    this.hit.copy(hit.point);
+    this.hitN.copy(nrm).transformDirection(mesh.matrixWorld);
+    for (let i = 0; i < 6; i++) this.spray(true);
     return true;
   }
 
@@ -330,9 +416,56 @@ export class BoothStage implements Stage {
     ctx.stroke();
     text(ctx, '↻', FLIP_BTN.x, FLIP_BTN.y - 8, 40, '#fde68a', 'center', '800');
     text(ctx, 'Flip', FLIP_BTN.x, FLIP_BTN.y + 26, 18, '#fde68a', 'center', '700');
+    if (this.job === 'paint') { this.decalHud(ctx); this.metalHud(ctx); }
     if (this.progress < PASS) {
-      const hint = this.turnedOnce ? `Drag on the part to ${this.job === 'blast' ? 'blast' : 'paint'} it` : 'Drag beside the part to spin it or look underneath';
-      text(ctx, hint, W / 2 + 50, 1166, 21, 'rgba(255,255,255,0.6)', 'center', '600');
+      const verb = this.job === 'blast' ? 'blast' : 'paint';
+      const hint = this.decalMode ? 'Tap the part to stick it on'
+        : this.turnedOnce ? `Drag on the part to ${verb} it` : this.job === 'paint' ? 'Drag beside the part to spin it' : 'Drag beside the part to spin it or look underneath';
+      text(ctx, hint, this.job === 'paint' ? W / 2 : W / 2 + 50, 1166, 21, 'rgba(255,255,255,0.6)', 'center', '600');
+    }
+  }
+
+  private metalHud(ctx: CanvasRenderingContext2D) {
+    const r = METAL_PILL, owned = owns('metallic-finish'), on = this.metallic;
+    ctx.fillStyle = on ? '#e2e8f0' : 'rgba(15,23,42,0.85)';
+    ctx.beginPath(); ctx.roundRect(r.x, r.y, r.w, r.h, r.h / 2); ctx.fill();
+    ctx.strokeStyle = on ? '#fff' : owned ? '#94a3b8' : 'rgba(148,163,184,0.5)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    if (owned) sparkle(ctx, r.x + 32, r.y + r.h / 2, 40);
+    else lock(ctx, r.x + 32, r.y + r.h / 2 - 2, 30);
+    text(ctx, on ? 'Metallic ON' : 'Metallic', r.x + 58, r.y + r.h / 2 + 1, 22, on ? '#0f172a' : owned ? '#e2e8f0' : 'rgba(226,232,240,0.55)', 'left', '800');
+  }
+
+  /** Decals button, and the picker column while decal mode is on. */
+  private decalHud(ctx: CanvasRenderingContext2D) {
+    const on = this.decalMode;
+    ctx.fillStyle = on ? '#fbbf24' : 'rgba(15,23,42,0.85)';
+    ctx.beginPath(); ctx.arc(DECAL_BTN.x, DECAL_BTN.y, 48, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    if (on) {
+      text(ctx, '✎', DECAL_BTN.x, DECAL_BTN.y - 8, 36, '#1f1300', 'center', '800');
+      text(ctx, 'Spray', DECAL_BTN.x, DECAL_BTN.y + 26, 18, '#1f1300', 'center', '800');
+    } else {
+      drawDecal(ctx, DECALS[0], DECAL_BTN.x, DECAL_BTN.y - 10, 46, '#f97316');
+      text(ctx, 'Decals', DECAL_BTN.x, DECAL_BTN.y + 26, 18, '#fde68a', 'center', '700');
+    }
+    if (!on) return;
+    for (let i = 0; i < DECALS.length; i++) {
+      const c = tilePos(i), sel = i === this.decal;
+      ctx.fillStyle = 'rgba(15,23,42,0.85)';
+      ctx.beginPath(); ctx.roundRect(c.x - TILE / 2, c.y - TILE / 2, TILE, TILE, 14); ctx.fill();
+      ctx.strokeStyle = sel ? '#fff' : 'rgba(255,255,255,0.25)';
+      ctx.lineWidth = sel ? 5 : 2;
+      ctx.stroke();
+      drawDecal(ctx, DECALS[i], c.x, c.y, TILE - 18, this.color === '#16161a' ? '#f1f1f1' : this.color);
+      if (sel) {
+        ctx.fillStyle = '#fbbf24';
+        ctx.beginPath(); ctx.arc(c.x - TILE / 2 + 4, c.y - TILE / 2 + 4, 15, 0, Math.PI * 2); ctx.fill();
+        text(ctx, SIZE_NAMES[this.decalSize], c.x - TILE / 2 + 4, c.y - TILE / 2 + 5, 17, '#1f1300', 'center', '800');
+      }
     }
   }
 

@@ -122,10 +122,28 @@ export function paintDrop(ctx: CanvasRenderingContext2D, x: number, y: number, s
 }
 
 /** Little truck, side view, centred on (x, y): a monster truck or a pickup. */
-export function truck(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, color: string, kind: 'monster' | 'pickup' = 'monster') {
+export function truck(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, color: string, kind: 'monster' | 'pickup' | 'tractor' = 'monster') {
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(s / 100, s / 100);
+  if (kind === 'tractor') {
+    // Hood and exhaust in front, seat and big fender at the back.
+    ctx.fillStyle = color;
+    ctx.beginPath(); ctx.roundRect(-6, -18, 50, 18, 5); ctx.fill();
+    ctx.fillRect(28, -32, 5, 16);
+    ctx.beginPath(); ctx.arc(-24, 4, 30, Math.PI, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#111827';
+    ctx.fillRect(-14, -36, 4, 16);
+    ctx.beginPath(); ctx.arc(-12, -38, 8, 0, Math.PI * 2); ctx.lineWidth = 3; ctx.strokeStyle = '#111827'; ctx.stroke();
+    for (const [wx, wy, wr] of [[-24, 10, 24], [32, 18, 12]]) {
+      ctx.fillStyle = '#111827';
+      ctx.beginPath(); ctx.arc(wx, wy, wr, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#9ca3af';
+      ctx.beginPath(); ctx.arc(wx, wy, wr * 0.42, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+    return;
+  }
   const big = kind === 'monster';
   const wr = big ? 19 : 13, wy = big ? 16 : 12;
   ctx.fillStyle = color;
@@ -165,5 +183,73 @@ export function lock(ctx: CanvasRenderingContext2D, x: number, y: number, s: num
   ctx.fillStyle = '#1e293b';
   ctx.beginPath(); ctx.arc(0, 18, 7, 0, Math.PI * 2); ctx.fill();
   ctx.fillRect(-3, 18, 6, 14);
+  ctx.restore();
+}
+
+/** Settings cog. */
+export function gear(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, color = '#e2e8f0') {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(s / 100, s / 100);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  const teeth = 8;
+  for (let i = 0; i < teeth * 2; i++) {
+    const a0 = (i / (teeth * 2)) * Math.PI * 2, a1 = ((i + 1) / (teeth * 2)) * Math.PI * 2;
+    const r = i % 2 ? 36 : 48;
+    ctx.arc(0, 0, r, a0, a1);
+  }
+  ctx.closePath();
+  ctx.moveTo(18, 0);
+  ctx.arc(0, 0, 18, 0, Math.PI * 2, true);
+  ctx.fill('evenodd');
+  ctx.restore();
+}
+
+/** Gold trophy cup. */
+export function trophy(ctx: CanvasRenderingContext2D, x: number, y: number, s: number) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(s / 100, s / 100);
+  const g = ctx.createLinearGradient(-30, -40, 30, 30);
+  g.addColorStop(0, '#fde68a');
+  g.addColorStop(1, '#d97706');
+  ctx.strokeStyle = '#d97706';
+  ctx.lineWidth = 8;
+  // Handles.
+  for (const k of [-1, 1]) { ctx.beginPath(); ctx.arc(k * 30, -18, 14, k < 0 ? Math.PI * 0.5 : -Math.PI * 0.5, k < 0 ? Math.PI * 1.5 : Math.PI * 0.5, k > 0); ctx.stroke(); }
+  ctx.fillStyle = g;
+  // Cup.
+  ctx.beginPath(); ctx.moveTo(-32, -38); ctx.lineTo(32, -38); ctx.quadraticCurveTo(30, 6, 0, 10); ctx.quadraticCurveTo(-30, 6, -32, -38); ctx.fill();
+  // Stem and base.
+  ctx.fillRect(-6, 8, 12, 16);
+  ctx.beginPath(); ctx.roundRect(-24, 22, 48, 12, 4); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.45)';
+  ctx.beginPath(); ctx.ellipse(-14, -22, 5, 11, 0.2, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+/** Metal-flake sparkle: a shiny silver-blue blob with four-point glints. */
+export function sparkle(ctx: CanvasRenderingContext2D, x: number, y: number, s: number) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(s / 100, s / 100);
+  const g = ctx.createRadialGradient(-14, -16, 4, 0, 0, 46);
+  g.addColorStop(0, '#f8fafc');
+  g.addColorStop(0.45, '#94a3b8');
+  g.addColorStop(1, '#334155');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(0, 4, 38, 0, Math.PI * 2); ctx.fill();
+  const glint = (gx: number, gy: number, r: number) => {
+    ctx.beginPath();
+    ctx.moveTo(gx, gy - r); ctx.quadraticCurveTo(gx, gy, gx + r, gy); ctx.quadraticCurveTo(gx, gy, gx, gy + r);
+    ctx.quadraticCurveTo(gx, gy, gx - r, gy); ctx.quadraticCurveTo(gx, gy, gx, gy - r);
+    ctx.fill();
+  };
+  ctx.fillStyle = '#fff';
+  glint(-12, -10, 18);
+  glint(22, 18, 11);
+  ctx.fillStyle = '#fde68a';
+  glint(26, -26, 13);
   ctx.restore();
 }

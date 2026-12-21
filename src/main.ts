@@ -55,6 +55,7 @@ function frame(now: number) {
   else world.update(dt);
   world.render();
   // Snapshot the rusty truck once the camera has settled, for the before/after photo.
+  if (game?.shot) { const f = game.shot; game.shot = null; f(gl); }
   if (game && !game.before && !game.truckRestored && game.stageIndex <= 1 && ++frames >= 40) game.captureBefore(gl);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, hud.width, hud.height);
@@ -88,6 +89,7 @@ async function newGame(play: Level | null) {
   const g = new Game(world, truck, level, toLogical);
   g.truckRestored = restored;
   g.onRestart = (l) => { void newGame(l); };
+  g.onExit = () => { void newGame(null); };
   if (play) {
     g.goto(1);
     g.toast(play.intro);
