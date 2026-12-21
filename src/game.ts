@@ -237,6 +237,14 @@ export class Game {
 
   /** Grab the rusty truck from the rendered frame for the before/after photo. */
   captureBefore(gl: HTMLCanvasElement) {
+    this.before = this.photo(gl, 480, 360);
+  }
+
+  /** Called with the WebGL canvas right after the next frame is drawn (for photos). */
+  shot: ((gl: HTMLCanvasElement) => void) | null = null;
+
+  /** A 4:3 photo of the truck, cropped from the rendered frame. */
+  photo(gl: HTMLCanvasElement, outW: number, outH: number) {
     const pts: THREE.Vector3[] = [];
     for (const x of [-2.4, 2.4]) for (const y of [0, 3.4]) for (const z of [-1.6, 1.6]) pts.push(new THREE.Vector3(x, y, z));
     const r = gl.getBoundingClientRect();
@@ -253,9 +261,9 @@ export class Game {
     const w = x1 - x0, h = y1 - y0, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
     const pw = Math.max(w, h * 4 / 3), ph = pw * 3 / 4;
     const c = document.createElement('canvas');
-    c.width = 480; c.height = 360;
-    c.getContext('2d')!.drawImage(gl, cx - pw / 2, cy - ph / 2, pw, ph, 0, 0, 480, 360);
-    this.before = c;
+    c.width = outW; c.height = outH;
+    c.getContext('2d')!.drawImage(gl, cx - pw / 2, cy - ph / 2, pw, ph, 0, 0, outW, outH);
+    return c;
   }
 
   hud(ctx: CanvasRenderingContext2D) {

@@ -267,6 +267,38 @@ export class Surface3D {
     });
   }
 
+  /**
+   * Spray through a stencil: a w×h decal centered on c (part-local), laid flat on the surface
+   * facing n, with `right` and `up` giving its orientation. Returns how many texels it covered.
+   */
+  stamp(
+    c: THREE.Vector3, n: THREE.Vector3, right: THREE.Vector3, up: THREE.Vector3,
+    w: number, h: number, mask: { a: Uint8ClampedArray; w: number; h: number }, hex: string,
+  ): number {
+    const [cr, cg, cb] = hexRgb(hex);
+    let count = 0;
+    const depth = Math.min(w, h) * 0.6;
+    this.forEachNear(c, n, 0.5 * Math.hypot(w, h), (i) => {
+      if (this.nrm[i * 3] * n.x + this.nrm[i * 3 + 1] * n.y + this.nrm[i * 3 + 2] * n.z < 0.3) return;
+      const dx = this.pos[i * 3] - c.x, dy = this.pos[i * 3 + 1] - c.y, dz = this.pos[i * 3 + 2] - c.z;
+      if (Math.abs(dx * n.x + dy * n.y + dz * n.z) > depth) return;
+      const u = (dx * right.x + dy * right.y + dz * right.z) / w + 0.5;
+      const v = 0.5 - (dx * up.x + dy * up.y + dz * up.z) / h;
+      if (u < 0 || u >= 1 || v < 0 || v >= 1) return;
+      const a = mask.a[Math.floor(v * mask.h) * mask.w + Math.floor(u * mask.w)] / 255;
+      if (a <= 0) return;
+      // On bare metal the decal takes its own color; over paint it covers by the stencil's alpha.
+      const k = this.paintA[i] === 0 ? 1 : a;
+      this.paintRGB[i * 3] += (cr - this.paintRGB[i * 3]) * k;
+      this.paintRGB[i * 3 + 1] += (cg - this.paintRGB[i * 3 + 1]) * k;
+      this.paintRGB[i * 3 + 2] += (cb - this.paintRGB[i * 3 + 2]) * k;
+      this.paintA[i] = Math.max(this.paintA[i], Math.round(a * 255));
+      this.touch(i);
+      count++;
+    });
+    return count;
+  }
+
   // ---------- save / load ----------
 
   /** The player's work as two lossless PNGs: paint colour, then paint / rust / old-paint amounts. */
