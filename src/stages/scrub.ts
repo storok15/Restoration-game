@@ -92,7 +92,8 @@ export class ScrubStage implements Stage {
     const t = g.truck;
     for (const n of Object.values(t.pieces)) n.group.visible = false;
     t.turntable.visible = false;
-    g.world.scene.add(this.holder);
+    // Kept with the truck, so it goes when the truck does.
+    t.bench.add(this.holder);
 
     if (job === 'strip') { this.tool = scraper(); this.tipOffset = 0; }
     else if (job === 'blast') { this.tool = sandblaster(); this.tipOffset = 0.6; }

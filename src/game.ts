@@ -182,6 +182,8 @@ export class Game {
 
   private exit() {
     this.sfx.hiss(null);
+    // Let the stage tidy up (booth room, tools, parts it is holding) before the truck goes.
+    this.stage.finish?.();
     if (this.onExit) this.onExit(); else this.goto(0);
   }
 
