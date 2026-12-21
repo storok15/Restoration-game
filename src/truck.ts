@@ -54,8 +54,8 @@ export interface TruckSpec {
   /** Wheel hub screws: hub face (local z) and axle end (|z| on the frame). */
   hub: { face: number; axleEnd: number };
   wheelK: number;
-  /** Paint stripping: these parts, laid out for the camera. */
-  strip: { layout: { id: string; x: number; y: number; rot?: number }[]; frame: [number, number, number] };
+  /** Paint stripping: these parts, one at a time (turned by rot to start), held at about this height. */
+  strip: { layout: { id: string; rot?: number }[]; height: number };
   /** Instruction while mounted pieces are still on. */
   popText: string;
   /** Light bar with lamps lamp_0.. on the given piece; these start broken. */

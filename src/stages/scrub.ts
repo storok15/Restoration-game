@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import type { Game, Hint, Job, Ptr, Stage } from '../game';
 import { airbrush, sandblaster, scraper } from '../three/models';
 import { extraColors, owns } from '../save';
-import { Node } from '../truck';
+import { Node, turnY } from '../truck';
 import { progressBar, text, W } from '../ui';
-import { dist, Vec } from '../util';
+import { damp, dist, Vec } from '../util';
 
 const Z = 1;
 
@@ -53,9 +53,22 @@ export function swatchPos(i: number, n: number): Vec {
 }
 const PASS = 0.85;
 
-/** A "rub the part" stage: scrape paint, sandblast or airbrush, on live 3D textures. */
+/** Tilt limit when turning a part over: a bit past straight up or down. */
+const TILT = 1.65;
+const X_AXIS = new THREE.Vector3(1, 0, 0);
+
+/**
+ * A "rub the part" stage: scrape paint, sandblast or airbrush, on live 3D textures.
+ * The parts come one at a time and the player turns the part, not the camera.
+ */
 export class ScrubStage implements Stage {
   step: number;
+  /** Which part of the layout is being worked on. */
+  private idx = 0;
+  /** Holds the current part at its middle; turning it turns the part. */
+  private holder = new THREE.Group();
+  private turnGoal = { yaw: 0, tilt: 0 };
+  private turnNow = { yaw: 0, tilt: 0 };
   private cfg: (typeof CONFIG)[Job];
   private scrubbing = false;
   private last: Ptr | null = null;
@@ -79,16 +92,7 @@ export class ScrubStage implements Stage {
     const t = g.truck;
     for (const n of Object.values(t.pieces)) n.group.visible = false;
     t.turntable.visible = false;
-    this.layout.forEach((pl, i) => {
-      const n = t.nodes[pl.id];
-      n.group.visible = true;
-      n.group.rotation.set(0, pl.rot ?? 0, 0);
-      if (job === 'strip') n.group.position.set(-6, 6, Z);
-      t.placeCenter(pl.id, new THREE.Vector3(pl.x, pl.y, Z), 0.7 + i * 0.06, 0.3);
-    });
-    const [fw, fh, fy] = this.g.truck.spec.strip.frame;
-    g.world.frame(fw, fh, new THREE.Vector3(0, fy, Z), { yaw: 0, pitch: 0.1 });
-    g.world.pitchMin = -1.1;
+    g.world.scene.add(this.holder);
 
     if (job === 'strip') { this.tool = scraper(); this.tipOffset = 0; }
     else if (job === 'blast') { this.tool = sandblaster(); this.tipOffset = 0.6; }
@@ -100,27 +104,87 @@ export class ScrubStage implements Stage {
     }
     this.tool.visible = false;
     g.world.scene.add(this.tool);
+    this.enter(0);
+  }
+
+  private get cur(): Node { return this.g.truck.nodes[this.layout[this.idx].id]; }
+
+  /** Bring part i in and hold it up in front of the camera. */
+  private enter(i: number) {
+    this.idx = i;
+    this.praised = false;
+    const n = this.cur;
+    const size = new THREE.Box3().setFromBufferAttribute(n.mesh.geometry.attributes.position as THREE.BufferAttribute)
+      .getBoundingSphere(new THREE.Sphere()).radius;
+    // High enough that turning it over never dips it into the bench.
+    this.holder.position.set(0, Math.max(this.g.truck.spec.strip.height, size + 0.1), Z);
+    this.turnGoal = { yaw: 0, tilt: 0 };
+    this.turnNow = { yaw: 0, tilt: 0 };
+    this.applyTurn();
+    n.group.visible = true;
+    n.group.quaternion.copy(turnY(this.layout[i].rot ?? 0));
+    this.holder.add(n.group);
+    const to = n.center.clone().applyQuaternion(n.group.quaternion).negate();
+    n.group.position.copy(to).add(new THREE.Vector3(-6, 6, 0));
+    this.g.world.tweens.arc(n.group, to, 0.7, 0.3);
+    this.g.world.frame(size * 2.1, size * 1.3, this.holder.position, { yaw: 0, pitch: 0.1 });
     this.measure();
   }
 
+  /** Done with this part: it goes to the bench and the next one comes in. */
+  private nextPart() {
+    const old = this.cur;
+    this.g.truck.bench.attach(old.group);
+    const down = old.group.position.clone().add(new THREE.Vector3(6, -1, 0));
+    this.g.world.tweens.arc(old.group, down, 0.45, 0.4, () => { old.group.visible = false; });
+    this.g.sfx.clunk();
+    this.enter(this.idx + 1);
+  }
+
+  /** Turn the part by a drag: sideways spins it, up and down rolls it over. */
+  spin(dx: number, dy: number) {
+    this.turnGoal.yaw += dx * 0.008;
+    this.turnGoal.tilt = THREE.MathUtils.clamp(this.turnGoal.tilt - dy * 0.006, -TILT, TILT);
+  }
+
+  private applyTurn() {
+    const { yaw, tilt } = this.turnNow;
+    this.holder.quaternion.setFromAxisAngle(X_AXIS, -tilt).multiply(turnY(yaw));
+  }
+
+  /** Turn the part so a side (world direction) faces the camera. */
+  private showSide(worldNormal: THREE.Vector3) {
+    const n = worldNormal.clone().applyQuaternion(this.holder.quaternion.clone().invert());
+    const yaw = -Math.atan2(n.x, n.z);
+    this.turnGoal.yaw = yaw + Math.PI * 2 * Math.round((this.turnGoal.yaw - yaw) / (Math.PI * 2));
+    this.turnGoal.tilt = THREE.MathUtils.clamp(Math.atan2(-n.y, Math.hypot(n.x, n.z)), -TILT, TILT);
+  }
+
+  private get lastPart() { return this.idx >= this.layout.length - 1; }
+
   instruction() {
-    if (this.progress >= 0.995) return 'Perfect! Tap Next.';
+    if (this.progress >= 0.995) return this.lastPart ? 'Perfect! Tap Next.' : 'Spotless! Tap Next part.';
     if (this.job !== 'strip') return this.cfg.hint;
-    const names = this.layout.map((p) => this.g.truck.pieces[p.id].spec.name).join(' and ');
-    return `Rub the ${names} to scrape off the old paint`;
+    return `Rub the ${this.cur.spec.name} to scrape off the old paint`;
   }
 
   private get layout() { return this.g.truck.spec.strip.layout; }
 
   private nodes(): Node[] { return this.layout.map((p) => this.g.truck.nodes[p.id]); }
 
-  private measure() {
+  /** Share of all the strip parts' surface that is done. */
+  private overall() {
     let done = 0, total = 0;
     for (const n of this.nodes()) {
       done += n.surf.doneSamples(this.job);
       total += n.surf.sampleCount;
     }
-    this.progress = total ? done / total : 1;
+    return total ? done / total : 1;
+  }
+
+  private measure() {
+    const n = this.cur;
+    this.progress = n.surf.sampleCount ? n.surf.doneSamples(this.job) / n.surf.sampleCount : 1;
     this.dirty = false;
     if (this.progress >= 0.995 && !this.praised) {
       this.praised = true;
@@ -171,7 +235,7 @@ export class ScrubStage implements Stage {
   }
 
   private stampAt(p: Ptr): boolean {
-    const nodes = this.nodes();
+    const nodes = [this.cur];
     const hit = this.g.world.pick(p.cx, p.cy, nodes.map((n) => n.mesh));
     if (!hit || !hit.face) return false;
     const node = nodes.find((n) => n.mesh === hit.object)!;
@@ -244,6 +308,10 @@ export class ScrubStage implements Stage {
   }
 
   update(dt: number) {
+    const k = damp(9, dt);
+    this.turnNow.yaw += (this.turnGoal.yaw - this.turnNow.yaw) * k;
+    this.turnNow.tilt += (this.turnGoal.tilt - this.turnNow.tilt) * k;
+    this.applyTurn();
     this.recalcT -= dt;
     if (this.dirty && this.recalcT <= 0) {
       this.measure();
@@ -253,27 +321,31 @@ export class ScrubStage implements Stage {
   }
 
   hint(): Hint | null {
-    if (this.progress >= PASS) return { text: 'Good enough! Tap Next, or keep going for 100%' };
-    const spot = findSpot(this.g, this.nodes(), this.job);
+    if (this.progress >= PASS) return { text: `Good enough! Tap ${this.lastPart ? 'Next' : 'Next part'}, or keep going for 100%` };
+    const spot = findSpot(this.g, [this.cur], this.job);
     if (!spot) return null;
-    if (!spot.visible) {
-      this.g.world.faceToward(spot.at.clone().addScaledVector(spot.normal, 3));
-      if (spot.normal.y > 0.5) this.g.world.goal.pitch = 0.7;
-      if (spot.normal.y < -0.5) this.g.world.goal.pitch = -0.8;
-    }
+    if (!spot.visible) this.showSide(spot.normal);
     const verb = { strip: 'Scrape', blast: 'Blast', paint: 'Paint' }[this.job];
     return { text: `${verb} here: drag over the marked spot`, at: spot.at };
   }
 
   next() {
     if (this.progress < PASS) return null;
+    if (!this.lastPart) return 'Next part ▶';
     return this.progress >= 0.995 ? 'Next ▶' : 'Good enough ▶';
   }
 
+  /** Next part; returns false after the last one so the game moves on. */
+  onNext() {
+    if (this.lastPart) return false;
+    this.nextPart();
+    return true;
+  }
+
   finish() {
-    this.g.world.pitchMin = 0.02;
-    this.g.world.goal.pitch = Math.max(this.g.world.goal.pitch, 0.1);
-    this.g.scores[this.job] = this.progress;
+    this.g.scores[this.job] = this.overall();
+    for (const n of this.nodes()) this.g.truck.bench.attach(n.group);
+    this.holder.removeFromParent();
     this.tool.removeFromParent();
     this.g.sfx.hiss(null);
     for (const n of this.nodes()) {
@@ -283,7 +355,8 @@ export class ScrubStage implements Stage {
   }
 
   hud(ctx: CanvasRenderingContext2D) {
-    text(ctx, `${this.cfg.label}: ${Math.floor(this.progress * 100)}%`, 40, 212, 20, '#cbd5e1', 'left', '600');
+    const label = this.layout.length > 1 ? `Part ${this.idx + 1} of ${this.layout.length}` : this.cfg.label;
+    text(ctx, `${label}: ${Math.floor(this.progress * 100)}%`, 40, 212, 20, '#cbd5e1', 'left', '600');
     progressBar(ctx, { x: 360, y: 202, w: 320, h: 20 }, this.progress, this.cfg.bar);
     ctx.fillStyle = 'rgba(255,255,255,0.7)';
     ctx.fillRect(360 + 320 * PASS, 198, 3, 28);
@@ -298,6 +371,6 @@ export class ScrubStage implements Stage {
         ctx.stroke();
       }
     }
-    if (this.progress < PASS) text(ctx, `Reach ${PASS * 100}% · drag empty space to turn it or look underneath`, W / 2, 1166, 22, 'rgba(255,255,255,0.55)', 'center', '600');
+    if (this.progress < PASS) text(ctx, `Reach ${PASS * 100}% · drag empty space to turn it over`, W / 2, 1166, 22, 'rgba(255,255,255,0.55)', 'center', '600');
   }
 }
