@@ -117,7 +117,7 @@ abstract class ScrewStage {
 
   up() { this.release(); }
 
-  /** Dragging empty space turns the truck on its stands. */
+  /** Dragging empty space turns the truck on the turntable. */
   spin(dx: number, dy: number) { this.g.truck.spin(dx, dy); }
 
   protected release() {
@@ -246,7 +246,7 @@ export class RebuildStage extends ScrewStage implements Stage {
     t.setScrewsShiny(true);
     t.setTrimClean(true);
     t.pieces[t.frameId].group.visible = true;
-    t.stands.visible = true;
+    t.turntable.visible = true;
     t.goHome(t.frameId, 0.9);
     for (const id of t.movable) {
       const n = t.pieces[id];

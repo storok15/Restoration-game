@@ -37,7 +37,6 @@ export const MONSTER: TruckSpec = {
   screws,
   hub: { face: 0.285, axleEnd: 1.18 },
   wheelK: 1,
-  stands: { at: [[-0.6, -0.62], [-0.6, 0.62], [0.6, -0.62], [0.6, 0.62]], height: 1.4 },
   strip: { layout: [{ id: 'body', x: 0, y: 2.4 }], frame: [5.3, 2.8, 2.4] },
   popText: 'Tap the windshield and windows to pop them out',
 };

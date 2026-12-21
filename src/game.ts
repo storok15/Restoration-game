@@ -93,7 +93,7 @@ export class Game {
     this.hintT = 0;
     this.toastT = 0;
     this.sfx.hiss(null);
-    // Every stage starts with the truck square on its stands.
+    // Every stage starts with the truck square on the turntable.
     this.truck.setTurn(0, 0, true);
     const makers: (() => Stage)[] = [
       () => new TitleStage(this),

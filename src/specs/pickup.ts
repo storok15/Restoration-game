@@ -61,7 +61,6 @@ export const PICKUP: TruckSpec = {
   screws,
   hub: { face: 0.285 * 0.72, axleEnd: 0.8 },
   wheelK: 0.72,
-  stands: { at: [[-0.9, -0.55], [-0.9, 0.55], [0.9, -0.55], [0.9, 0.55]], height: 0.88 },
   strip: { layout: [{ id: 'body', x: 0, y: 2.75 }, { id: 'tailgate', x: 0, y: 0.75, rot: Math.PI / 2 }], frame: [5.8, 3.6, 1.95] },
   popText: 'Pop out the glass and lights, and unscrew the trim',
   lamps: { piece: 'lightbar', broken: [1, 2, 4] },

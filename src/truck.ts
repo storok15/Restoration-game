@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { Surface3D } from './surface3d';
-import { dish, jackStand, screwdriver, screwMats } from './three/models';
+import { dish, screwdriver, screwMats } from './three/models';
 import { World } from './three/world';
 import { damp } from './util';
 
@@ -26,7 +26,7 @@ export interface PieceSpec {
   tex?: number;
   oldPaint?: boolean;
   wheel?: boolean;
-  /** The frame stays on the stands. */
+  /** The frame stays on the truck. */
   frame?: boolean;
   /** Mounted on this piece: it must come off first and go back after it. */
   on?: string;
@@ -54,7 +54,6 @@ export interface TruckSpec {
   /** Wheel hub screws: hub face (local z) and axle end (|z| on the frame). */
   hub: { face: number; axleEnd: number };
   wheelK: number;
-  stands: { at: [number, number][]; height: number };
   /** Paint stripping: these parts, laid out for the camera. */
   strip: { layout: { id: string; x: number; y: number; rot?: number }[]; frame: [number, number, number] };
   /** Instruction while mounted pieces are still on. */
@@ -115,7 +114,7 @@ export const TILT_MAX = 1.85;
 const TILT_MIN = -0.45;
 /** Tilt that shows the underside well. */
 export const TILT_UNDER = 1.6;
-/** The truck is lifted this much per radian of tilt so it clears the stands. */
+/** The truck is lifted this much per radian of tilt so it clears the turntable. */
 const LIFT = 0.55;
 
 const turntableMat = new THREE.MeshStandardMaterial({ color: '#3a3f47', roughness: 0.45, metalness: 0.7 });
@@ -153,7 +152,7 @@ export class Truck {
   readonly movable: string[];
   readonly wheelIds: string[];
   readonly frameId: string;
-  /** The assembled truck. It turns on the stands about `pivot` (see spin). */
+  /** The assembled truck. It turns on the turntable about `pivot` (see spin). */
   readonly root = new THREE.Group();
   /** Parts lying on the bench (they stay put when the truck turns). */
   readonly bench = new THREE.Group();
@@ -162,7 +161,8 @@ export class Truck {
   private turnNow = { yaw: 0, tilt: 0 };
   private pivot = new THREE.Vector3();
   readonly driver = screwdriver();
-  readonly stands = new THREE.Group();
+  /** Turntable on the bench that the truck sits on; it only spins. */
+  readonly turntable = new THREE.Group();
   private trim: { mat: THREE.MeshStandardMaterial; color: THREE.Color; rough: number }[] = [];
   private screwTemplate!: THREE.Object3D;
   private dish!: THREE.Object3D;
@@ -230,23 +230,21 @@ export class Truck {
     d.position.copy(DISH_POS);
     world.scene.add(d);
     this.dish = d;
-    for (const [x, z] of spec.stands.at) {
-      const s = jackStand();
-      s.position.set(x, 0, z);
-      s.scale.y = spec.stands.height / 1.48;
-      this.stands.add(s);
-    }
-    // Turntable under the stands, so it is clear the truck spins on the bench.
+    // The truck sits on its wheels on a turntable, so it is clear the truck spins on the bench.
     this.pivot = new THREE.Box3().setFromObject(this.root).getCenter(new THREE.Vector3());
-    const reach = Math.max(...spec.stands.at.map(([x, z]) => Math.hypot(x - this.pivot.x, z - this.pivot.z))) + 0.45;
-    const plate = new THREE.Mesh(new THREE.CylinderGeometry(reach, reach + 0.04, 0.05, 48), turntableMat);
-    plate.position.set(this.pivot.x, 0.025, this.pivot.z);
+    const reach = Math.max(...this.wheelIds.map((id) => {
+      const n = this.pieces[id];
+      const c = n.home.clone().add(n.center.clone().applyQuaternion(n.homeQuat));
+      return Math.hypot(c.x - this.pivot.x, c.z - this.pivot.z);
+    })) + 0.3;
+    const plate = new THREE.Mesh(new THREE.CylinderGeometry(reach, reach + 0.04, 0.03, 64), turntableMat);
+    plate.position.set(this.pivot.x, 0.005, this.pivot.z);
     plate.receiveShadow = true;
     const ring = new THREE.Mesh(new THREE.TorusGeometry(reach * 0.7, 0.025, 6, 48), turntableRingMat);
     ring.rotation.x = Math.PI / 2;
-    ring.position.set(this.pivot.x, 0.052, this.pivot.z);
-    this.stands.add(plate, ring);
-    world.scene.add(this.stands);
+    ring.position.set(this.pivot.x, 0.022, this.pivot.z);
+    this.turntable.add(plate, ring);
+    world.scene.add(this.turntable);
 
     this.driver.visible = false;
     this.driver.scale.setScalar(1.5);
@@ -361,10 +359,10 @@ export class Truck {
     this.root.quaternion.copy(q);
     this.root.position.copy(this.pivot).sub(this.pivot.clone().applyQuaternion(q));
     this.root.position.y += Math.abs(tilt) * LIFT;
-    // The stands and turntable only spin.
+    // The turntable only spins.
     const flatPivot = new THREE.Vector3(this.pivot.x, 0, this.pivot.z);
-    this.stands.quaternion.copy(qYaw);
-    this.stands.position.copy(flatPivot).sub(flatPivot.clone().applyQuaternion(qYaw));
+    this.turntable.quaternion.copy(qYaw);
+    this.turntable.position.copy(flatPivot).sub(flatPivot.clone().applyQuaternion(qYaw));
   }
 
   /** Lay a piece in the bench group, keeping where it is in the world. */
@@ -454,7 +452,7 @@ export class Truck {
 
   /** Take this truck out of the scene (before building a fresh rusty one). */
   dispose() {
-    const objs: THREE.Object3D[] = [this.root, this.bench, this.dish, this.stands, this.driver, ...this.screws.map((s) => s.mesh)];
+    const objs: THREE.Object3D[] = [this.root, this.bench, this.dish, this.turntable, this.driver, ...this.screws.map((s) => s.mesh)];
     for (const o of objs) {
       o.removeFromParent();
       o.traverse((m) => { if (m instanceof THREE.Mesh) m.geometry.dispose(); });

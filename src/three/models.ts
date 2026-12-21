@@ -142,23 +142,6 @@ export function dish(): THREE.Mesh {
   return m;
 }
 
-export function jackStand(): THREE.Group {
-  const g = new THREE.Group();
-  const red = new THREE.MeshStandardMaterial({ color: '#b91c1c', roughness: 0.5, metalness: 0.3 });
-  const base = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.9, 4), red);
-  base.position.y = 0.45;
-  base.rotation.y = Math.PI / 4;
-  g.add(base);
-  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.4, 12), darkMetal);
-  post.position.y = 0.75;
-  g.add(post);
-  const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.06, 0.3), darkMetal);
-  saddle.position.y = 1.45;
-  g.add(saddle);
-  g.traverse((o) => { o.castShadow = true; });
-  return g;
-}
-
 function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void, repeat?: [number, number]) {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;

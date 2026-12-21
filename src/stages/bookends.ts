@@ -28,7 +28,7 @@ export class RevealStage implements Stage {
     const t = g.truck;
     for (const id of Object.keys(t.pieces)) { t.pieces[id].group.visible = true; t.toTruck(id); t.goHome(id, 0); }
     for (const id of t.wheelIds) t.wheels[id].tire.visible = true;
-    t.stands.visible = true;
+    t.turntable.visible = true;
     frameTruck(g, 0.5, 0.22);
     const colors = ['#f87171', '#fbbf24', '#34d399', '#60a5fa', '#c084fc'];
     for (let i = 0; i < 300; i++) {

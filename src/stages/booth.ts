@@ -84,7 +84,7 @@ export class BoothStage implements Stage {
     this.room.position.copy(CH);
     w.scene.add(this.room, this.tool, this.table);
     for (const pc of Object.values(t.pieces)) pc.group.visible = false;
-    t.stands.visible = false;
+    t.turntable.visible = false;
     this.enter(0);
     this.yaw = this.goalYaw;
     this.lift = 0;

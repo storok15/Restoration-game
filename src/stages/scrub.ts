@@ -78,7 +78,7 @@ export class ScrubStage implements Stage {
     this.step = { strip: 2, blast: 3, paint: 4 }[job];
     const t = g.truck;
     for (const n of Object.values(t.pieces)) n.group.visible = false;
-    t.stands.visible = false;
+    t.turntable.visible = false;
     this.layout.forEach((pl, i) => {
       const n = t.nodes[pl.id];
       n.group.visible = true;
