@@ -14,7 +14,7 @@ export class TireStage implements Stage {
   private tickT = 0;
 
   constructor(private g: Game, private mode: 'off' | 'on') {
-    this.step = mode === 'off' ? 1 : 5;
+    this.step = g.stepIndex(mode === 'off' ? 'Tires' : 'Rebuild');
     const t = g.truck;
     g.world.frame(4.8, 4.7, new THREE.Vector3(0, 2.3, Z), { yaw: 0, pitch: 0.12 });
     for (const pc of Object.values(t.pieces)) pc.group.visible = false;

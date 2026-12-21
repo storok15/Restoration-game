@@ -6,6 +6,7 @@ import { RevealStage } from './stages/bookends';
 import { BoothStage } from './stages/booth';
 import { ScrubStage } from './stages/scrub';
 import { TireStage } from './stages/tires';
+import { LampStage } from './stages/lamps';
 import { TitleStage } from './stages/title';
 import { persist, save } from './save';
 import { World } from './three/world';
@@ -21,7 +22,7 @@ export interface Ptr { x: number; y: number; cx: number; cy: number }
 export interface Hint { text: string; at?: THREE.Vector3 }
 
 export interface Stage {
-  /** Index into STEPS for the progress dots, or -1 to hide them. */
+  /** Index into Game.steps for the progress dots, or -1 to hide them. */
   step: number;
   instruction(): string;
   update(dt: number): void;
@@ -44,6 +45,8 @@ export interface Stage {
 }
 
 export const STEPS = ['Take apart', 'Tires', 'Strip', 'Sandblast', 'Paint', 'Rebuild'];
+/** Extra step, after painting, for trucks with a light bar to fix. */
+export const FIX_LIGHTS = 'Fix lights';
 export type Job = 'strip' | 'blast' | 'paint';
 
 export const HUD_TOP = 232;
@@ -88,6 +91,13 @@ export class Game {
     this.goto(0);
   }
 
+  /** The progress steps for this truck. */
+  get steps(): string[] {
+    return this.truck.spec.lamps ? [...STEPS.slice(0, 5), FIX_LIGHTS, ...STEPS.slice(5)] : STEPS;
+  }
+
+  stepIndex(name: string) { return this.steps.indexOf(name); }
+
   goto(i: number) {
     this.stageIndex = i;
     this.hintT = 0;
@@ -102,6 +112,7 @@ export class Game {
       () => new ScrubStage(this, 'strip'),
       () => new BoothStage(this, 'blast'),
       () => new BoothStage(this, 'paint'),
+      ...(this.truck.spec.lamps ? [() => new LampStage(this)] : []),
       () => new TireStage(this, 'on'),
       () => new RebuildStage(this),
       () => new RevealStage(this),
@@ -257,17 +268,18 @@ export class Game {
     text(ctx, `LEVEL ${this.level.n} · ${this.level.name.toUpperCase()}`, W / 2, 46, 26, '#fbbf24');
     const step = this.stage.step;
     if (step >= 0) {
-      const gap = 112, x0 = W / 2 - gap * 2.5;
-      for (let i = 0; i < STEPS.length; i++) {
+      const steps = this.steps;
+      const gap = Math.min(112, 588 / (steps.length - 1)), x0 = W / 2 - (gap * (steps.length - 1)) / 2;
+      for (let i = 0; i < steps.length; i++) {
         const x = x0 + i * gap;
-        if (i < STEPS.length - 1) {
+        if (i < steps.length - 1) {
           ctx.fillStyle = i < step ? '#22c55e' : 'rgba(255,255,255,0.2)';
           ctx.fillRect(x, 96, gap, 4);
         }
         ctx.fillStyle = i < step ? '#22c55e' : i === step ? '#fbbf24' : '#334155';
         ctx.beginPath(); ctx.arc(x, 98, i === step ? 16 : 12, 0, Math.PI * 2); ctx.fill();
         if (i < step) text(ctx, '✓', x, 99, 16, '#06210f');
-        text(ctx, STEPS[i], x, 132, 18, i === step ? '#fff' : 'rgba(255,255,255,0.55)', 'center', i === step ? '700' : '500');
+        text(ctx, steps[i], x, 132, 18, i === step ? '#fff' : 'rgba(255,255,255,0.55)', 'center', i === step ? '700' : '500');
       }
     }
     text(ctx, this.stage.instruction(), W / 2, 172, 25, '#e2e8f0', 'center', '600');

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Game, Hint, Ptr, Stage } from '../game';
 import { owns } from '../save';
-import { Lamp, Screw, TILT_UNDER, Truck } from '../truck';
+import { Screw, TILT_UNDER, Truck } from '../truck';
 import { dist } from '../util';
 
 /** Mounted on another piece (glass, lights, trim): comes off before it, goes back after it. */
@@ -229,7 +229,7 @@ export class DisassembleStage extends ScrewStage implements Stage {
 }
 
 export class RebuildStage extends ScrewStage implements Stage {
-  step = 5;
+  step: number;
   private ghosts = new Map<string, THREE.Object3D>();
   private markers = new Map<Screw, THREE.Mesh>();
   private ghostMat = new THREE.MeshBasicMaterial({ color: '#7dd3fc', transparent: true, opacity: 0.25, depthWrite: false });
@@ -240,6 +240,7 @@ export class RebuildStage extends ScrewStage implements Stage {
   constructor(g: Game) {
     super(g);
     const t = g.truck;
+    this.step = g.stepIndex('Rebuild');
     this.stack = [...t.wheelIds];
     frameTruck(g);
     frameBench(g);
@@ -282,7 +283,6 @@ export class RebuildStage extends ScrewStage implements Stage {
   instruction() {
     if (this.done) return 'Good as new!';
     const t = this.g.truck;
-    if (t.brokenLamps().length) return 'Tap the broken lamps on the light bar to put in new ones';
     if (this.ghosts.size) return 'Tap a glowing outline to put the part back';
     const left = t.screws.filter((s) => s.state !== 'in' && screwOnTruck(t, s));
     if (left.some((s) => facing(this.g, s))) return 'Press and hold a green ring to screw it in';
@@ -292,13 +292,6 @@ export class RebuildStage extends ScrewStage implements Stage {
 
   down(p: Ptr) {
     const t = this.g.truck;
-    // Broken light bar lamps get swapped for new ones on the bench.
-    const broken = t.brokenLamps();
-    if (broken.length) {
-      const hit = this.g.world.pick(p.cx, p.cy, broken.map((l) => l.mesh));
-      const lamp = hit && broken.find((l) => l.mesh === hit.object);
-      if (lamp) { this.fixLamp(lamp); return true; }
-    }
     // Tap the glowing outline on the truck, or the part itself on the bench.
     const ids = [...this.ghosts.keys()];
     const id = pickPiece(this.g, p, ids, (id) => this.ghosts.get(id)!)
@@ -308,11 +301,6 @@ export class RebuildStage extends ScrewStage implements Stage {
       if (base && t.pieces[base].removed) {
         wiggle(this.g, t.pieces[id].group);
         this.g.toast(`Put the ${nameOf(t, base)} on first!`);
-        return true;
-      }
-      if (t.spec.lamps?.piece === id && broken.length) {
-        wiggle(this.g, t.pieces[id].group);
-        this.g.toast('Fix the broken lamps first!');
         return true;
       }
       const gh = this.ghosts.get(id)!;
@@ -364,27 +352,12 @@ export class RebuildStage extends ScrewStage implements Stage {
   hint(): Hint | null {
     if (this.done) return { text: 'All done! Tap See it.' };
     const t = this.g.truck;
-    const lamp = t.brokenLamps()[0];
-    if (lamp) {
-      const at = lamp.mesh.getWorldPosition(new THREE.Vector3());
-      if (!this.g.world.canSee(at, [], 0.1)) this.g.truck.showSide(this.g.truck.sideOf(t.root.worldToLocal(at.clone())).setY(0));
-      return { text: 'Tap this broken lamp to put in a new one', at };
-    }
     const ghosts = [...this.ghosts.keys()].filter((id) => this.ghosts.get(id)!.visible);
     const id = ghosts.find((g) => !isMounted(t, g)) ?? ghosts[0];
     if (id) return pieceHint(this.g, id, `Tap the glowing ${nameOf(t, id)} outline to put it back`);
     const screws = t.screws.filter((s) => s.state !== 'in' && screwOnTruck(t, s));
     return screwHint(this.g, screws, 'Press and hold the green ring to drive the screw in')
       ?? { text: 'Wait for the last part to land, then finish the screws' };
-  }
-
-  private fixLamp(l: Lamp) {
-    this.g.truck.fixLamp(l);
-    this.g.sfx.clink();
-    this.g.sfx.pick();
-    const left = this.g.truck.brokenLamps().length;
-    this.g.toast(left ? `New lamp in! ${left} to go.` : 'Light bar fixed!');
-    if (!left) this.g.sfx.tada();
   }
 
   next() { return this.done ? 'See it! ▶' : null; }

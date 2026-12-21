@@ -286,6 +286,9 @@ export class Truck {
   /** Broken lamps still to replace. */
   brokenLamps() { return this.lamps.filter((l) => l.broken); }
 
+  /** Make the broken lamps glow red (0 = off), so they stand out. */
+  glowBroken(a: number) { brokenLampMat.emissive.setRGB(0.9 * a, 0.08 * a, 0.02 * a); }
+
   /** Swap a broken lamp for a new one. */
   fixLamp(l: Lamp) {
     l.broken = false;
@@ -518,10 +521,15 @@ export class Truck {
   /** Pose that lays a piece on the bench; wheels stack, `slot` counts from the bottom. */
   benchPose(id: string, slot = 0): { pos: THREE.Vector3; quat: THREE.Quaternion } {
     const b = this.pieces[id].spec.bench;
+    return this.restPose(id, b.x, b.z, b.q, slot);
+  }
+
+  /** Pose that rests a piece on the bench at (x, z), turned by q; `slot` stacks it on copies of itself. */
+  restPose(id: string, x: number, z: number, q: THREE.Quaternion, slot = 0): { pos: THREE.Vector3; quat: THREE.Quaternion } {
     const g = this.pieces[id].group;
     const keepP = g.position.clone(), keepQ = g.quaternion.clone();
     g.position.set(0, 0, 0);
-    g.quaternion.copy(b.q);
+    g.quaternion.copy(q);
     g.updateMatrixWorld(true);
     const box = new THREE.Box3();
     g.traverse((o) => {
@@ -534,7 +542,7 @@ export class Truck {
     g.updateMatrixWorld(true);
     const c = box.getCenter(new THREE.Vector3());
     const h = box.max.y - box.min.y;
-    return { pos: new THREE.Vector3(b.x - c.x, -box.min.y + slot * h, b.z - c.z), quat: b.q.clone() };
+    return { pos: new THREE.Vector3(x - c.x, -box.min.y + slot * h, z - c.z), quat: q.clone() };
   }
 
   /** Fly a piece to a pose (position arc plus turn). */
