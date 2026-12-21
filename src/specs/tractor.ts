@@ -21,7 +21,7 @@ for (const x of [1.14, 1.36]) {
   // Exhaust stack: down through its flange into the hood top.
   screws.push({ part: 'exhaust', local: [x, 1.94, 0], axis: [0, 1, 0], mate: { part: 'hood', at: [x, 1.91, 0] } });
 }
-for (const [part, z] of [['fenderN', 0.75], ['fenderF', -0.75]] as const) {
+for (const [part, z] of [['fenderN', 0.64], ['fenderF', -0.64]] as const) {
   // Rear fenders: down through the lip into the deck.
   for (const x of [-1.5, -0.7]) screws.push({ part, local: [x, 1.6, z], axis: [0, 1, 0], mate: { part: 'chassis', at: [x, 1.575, z] } });
 }

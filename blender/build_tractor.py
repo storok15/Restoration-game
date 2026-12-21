@@ -184,8 +184,9 @@ def fender(gid, sgn):
         v.co.y += sgn * 0.035
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     panel = mesh_obj('fender_panel', bm, M['scrub'])
-    # Lip along the deck edge; the screws go down through it.
-    lip = box('fender_lip', (1.2, 0.14, 0.025), (RW_X + 0.05, sgn * 0.75, DECK_TOP + 0.0125), bev=0.006)
+    # Lip running inboard from the panel along the deck; the screws go down through it,
+    # far enough in that their heads clear the panel.
+    lip = box('fender_lip', (1.2, 0.23, 0.025), (RW_X + 0.05, sgn * 0.655, DECK_TOP + 0.0125), bev=0.006)
     o = join('fender' + gid + '_frame', [arc, edge, panel, lip])
     o.parent = e
     return o
