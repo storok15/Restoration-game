@@ -77,6 +77,7 @@ export class ScrubStage implements Stage {
     if (this.colors.length > 8) this.swatchR = 24;
     this.step = { strip: 2, blast: 3, paint: 4 }[job];
     const t = g.truck;
+    t.settleReach();
     for (const n of Object.values(t.pieces)) n.group.visible = false;
     t.stands.visible = false;
     this.layout.forEach((pl, i) => {
@@ -124,6 +125,7 @@ export class ScrubStage implements Stage {
     this.dirty = false;
     if (this.progress >= 0.995 && !this.praised) {
       this.praised = true;
+      for (const n of this.nodes()) n.surf.finishNooks(this.job, this.color);
       this.g.toast('Flawless!');
       this.g.sfx.tada();
     }

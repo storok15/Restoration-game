@@ -8,6 +8,8 @@ export type Layer = 'old' | 'rust';
 export type Job = 'strip' | 'blast' | 'paint';
 
 const CELL = 0.12;
+/** How much further than the brush radius a stroke reaches into nooks. */
+const NOOK_REACH = 1.6;
 
 function hexRgb(hex: string): [number, number, number] {
   const n = parseInt(hex.slice(1), 16);
@@ -36,11 +38,15 @@ export class Surface3D {
   private gmin = new THREE.Vector3();
   private gdim: [number, number, number] = [1, 1, 1];
   private counted: Int32Array;
-  readonly sampleCount: number;
+  sampleCount: number;
   private dirtyList: Int32Array;
   private dirtyFlag: Uint8Array;
   private dirtyN = 0;
   private uploadT = 0;
+  /** Triangles in mesh space, kept for the reachability pass. */
+  private tris: Float32Array;
+  /** Hard-to-reach texels that don't count for progress (see limitToReachable). */
+  private nook: Uint8Array;
 
   constructor(geo: THREE.BufferGeometry, size: number, opts: { oldPaint: string | null; seed: number }) {
     this.size = size;
@@ -48,6 +54,8 @@ export class Surface3D {
     this.kind = new Uint8Array(N);
     this.pos = new Float32Array(N * 3);
     this.nrm = new Float32Array(N * 3);
+    this.tris = new Float32Array(0);
+    this.nook = new Uint8Array(N);
     this.rasterize(geo);
     this.dilate(3);
 
@@ -121,8 +129,12 @@ export class Surface3D {
     const tri = idx ? idx.count / 3 : P.count / 3;
     const S = this.size;
     const a = [0, 0, 0];
+    this.tris = new Float32Array(tri * 9);
     for (let t = 0; t < tri; t++) {
       for (let k = 0; k < 3; k++) a[k] = idx ? idx.getX(t * 3 + k) : t * 3 + k;
+      for (let k = 0; k < 3; k++) {
+        this.tris[t * 9 + k * 3] = P.getX(a[k]); this.tris[t * 9 + k * 3 + 1] = P.getY(a[k]); this.tris[t * 9 + k * 3 + 2] = P.getZ(a[k]);
+      }
       const x0 = UV.getX(a[0]) * S, y0 = UV.getY(a[0]) * S;
       const x1 = UV.getX(a[1]) * S, y1 = UV.getY(a[1]) * S;
       const x2 = UV.getX(a[2]) * S, y2 = UV.getY(a[2]) * S;
@@ -206,15 +218,127 @@ export class Surface3D {
     return ix + iy * dx + iz * dx * dy;
   }
 
+  // ---------- reachability ----------
+
+  /**
+   * Stop counting nooks: texels that the camera only sees edge-on or from a rare angle (inside
+   * lips and flanges, deep in channels, behind spokes). A texel counts if at least `minViews` of
+   * the `views` see it fairly face-on. Nooks still get cleaned and painted: brush strokes spill into
+   * them (see forEachNear) and `finishNooks` completes them once the counted surface is done.
+   * `views` are mesh-space directions from the part toward the camera. Runs in slices: it yields
+   * after each view, so the caller can spread it over frames.
+   */
+  *limitToReachable(views: THREE.Vector3[], minViews = 3, res = 128): Generator<void, void> {
+    const T = this.tris, nv = T.length / 3;
+    const zbuf = new Float32Array(res * res);
+    const pu = new Float32Array(nv), pv = new Float32Array(nv), pd = new Float32Array(nv);
+    const u = new THREE.Vector3(), v = new THREE.Vector3(), d = new THREE.Vector3();
+    const good = new Uint8Array(this.kind.length);
+    const left = Array.from(this.counted);
+    for (const dir of views) {
+      if (!left.length) break;
+      d.copy(dir).normalize();
+      u.set(0, 1, 0);
+      if (Math.abs(d.y) > 0.9) u.set(1, 0, 0);
+      u.cross(d).normalize();
+      v.crossVectors(d, u);
+      let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
+      for (let k = 0; k < nv; k++) {
+        const x = T[k * 3], y = T[k * 3 + 1], z = T[k * 3 + 2];
+        pu[k] = x * u.x + y * u.y + z * u.z;
+        pv[k] = x * v.x + y * v.y + z * v.z;
+        pd[k] = x * d.x + y * d.y + z * d.z;
+        if (pu[k] < minU) minU = pu[k];
+        if (pu[k] > maxU) maxU = pu[k];
+        if (pv[k] < minV) minV = pv[k];
+        if (pv[k] > maxV) maxV = pv[k];
+      }
+      const span = Math.max(maxU - minU, maxV - minV) * 1.002 + 1e-6;
+      const scale = res / span, px = span / res;
+      // Orthographic depth buffer; depth grows toward the camera, so keep the max.
+      zbuf.fill(-Infinity);
+      for (let t = 0; t < nv; t += 3) {
+        if (t % 30000 === 29997) yield;
+        const x0 = (pu[t] - minU) * scale, y0 = (pv[t] - minV) * scale;
+        const x1 = (pu[t + 1] - minU) * scale, y1 = (pv[t + 1] - minV) * scale;
+        const x2 = (pu[t + 2] - minU) * scale, y2 = (pv[t + 2] - minV) * scale;
+        const area = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
+        if (Math.abs(area) < 1e-9) continue;
+        const bx0 = Math.max(0, Math.floor(Math.min(x0, x1, x2))), bx1 = Math.min(res - 1, Math.floor(Math.max(x0, x1, x2)));
+        const by0 = Math.max(0, Math.floor(Math.min(y0, y1, y2))), by1 = Math.min(res - 1, Math.floor(Math.max(y0, y1, y2)));
+        for (let py = by0; py <= by1; py++) {
+          for (let qx = bx0; qx <= bx1; qx++) {
+            const cx = qx + 0.5, cy = py + 0.5;
+            const w0 = ((x1 - cx) * (y2 - cy) - (x2 - cx) * (y1 - cy)) / area;
+            const w1 = ((x2 - cx) * (y0 - cy) - (x0 - cx) * (y2 - cy)) / area;
+            const w2 = 1 - w0 - w1;
+            if (w0 < -1e-4 || w1 < -1e-4 || w2 < -1e-4) continue;
+            const z = pd[t] * w0 + pd[t + 1] * w1 + pd[t + 2] * w2;
+            const i = py * res + qx;
+            if (z > zbuf[i]) zbuf[i] = z;
+          }
+        }
+      }
+      let keep = 0;
+      for (let k = 0; k < left.length; k++) {
+        if ((k & 0x7fff) === 0x7fff) yield;
+        const i = left[k];
+        const nx = this.nrm[i * 3], ny = this.nrm[i * 3 + 1], nz = this.nrm[i * 3 + 2];
+        const c = (nx * d.x + ny * d.y + nz * d.z) / (Math.hypot(nx, ny, nz) || 1);
+        if (c > 0.35) {
+          const x = this.pos[i * 3], y = this.pos[i * 3 + 1], z = this.pos[i * 3 + 2];
+          const sx = Math.floor((x * u.x + y * u.y + z * u.z - minU) * scale);
+          const sy = Math.floor((x * v.x + y * v.y + z * v.z - minV) * scale);
+          const sz = x * d.x + y * d.y + z * d.z;
+          // Nearest surface over the 3x3 pixels around it, so sub-pixel gaps don't let it peek through.
+          let near = -Infinity;
+          for (let yy = Math.max(0, sy - 1); yy <= Math.min(res - 1, sy + 1); yy++) {
+            for (let xx = Math.max(0, sx - 1); xx <= Math.min(res - 1, sx + 1); xx++) near = Math.max(near, zbuf[yy * res + xx]);
+          }
+          const tan = Math.sqrt(1 - c * c) / c;
+          if (sz >= near - px * (1.5 + 1.5 * tan) && ++good[i] >= minViews) continue;
+        }
+        left[keep++] = i;
+      }
+      left.length = keep;
+      yield;
+    }
+
+    for (const i of left) { this.kind[i] = 2; this.nook[i] = 1; }
+    this.counted = this.counted.filter((i) => this.kind[i] === 3);
+    this.sampleCount = this.counted.length;
+    this.tris = new Float32Array(0);
+  }
+
+  /** Clean (or paint) every nook, once the counted surface around it is done. */
+  finishNooks(job: Job, hex?: string) {
+    const [cr, cg, cb] = hex ? hexRgb(hex) : [0, 0, 0];
+    for (let i = 0; i < this.nook.length; i++) {
+      if (!this.nook[i]) continue;
+      if (job === 'paint') {
+        if (this.paintA[i] === 0) { this.paintRGB[i * 3] = cr; this.paintRGB[i * 3 + 1] = cg; this.paintRGB[i * 3 + 2] = cb; }
+        this.paintA[i] = 255;
+      } else {
+        if (this.old) this.old[i] = 0;
+        if (job === 'blast') this.rust[i] = 0;
+      }
+      this.touch(i);
+    }
+  }
+
   // ---------- brushes ----------
 
-  /** Visit texels within radius of c (part-local) whose normal faces roughly along n. */
+  /**
+   * Visit texels within radius of c (part-local) whose normal faces roughly along n. Nooks are
+   * reached from a little further and round tighter corners, as grit and spray get into them.
+   */
   private forEachNear(c: THREE.Vector3, n: THREE.Vector3, r: number, fn: (i: number, f: number) => void) {
     const [dx, dy] = this.gdim;
-    const span = Math.ceil(r / CELL);
+    const rn = r * NOOK_REACH;
+    const span = Math.ceil(rn / CELL);
     const ci = this.cellIndex(c.x, c.y, c.z);
     const cx = ci % dx, cy = Math.floor(ci / dx) % dy, cz = Math.floor(ci / (dx * dy));
-    const r2 = r * r;
+    const r2 = r * r, rn2 = rn * rn;
     for (let z = cz - span; z <= cz + span; z++) {
       if (z < 0 || z >= this.gdim[2]) continue;
       for (let y = cy - span; y <= cy + span; y++) {
@@ -226,9 +350,11 @@ export class Surface3D {
             const i = this.cellItems[k];
             const px = this.pos[i * 3] - c.x, py = this.pos[i * 3 + 1] - c.y, pz = this.pos[i * 3 + 2] - c.z;
             const d2 = px * px + py * py + pz * pz;
-            if (d2 > r2) continue;
-            if (this.nrm[i * 3] * n.x + this.nrm[i * 3 + 1] * n.y + this.nrm[i * 3 + 2] * n.z < -0.2) continue;
-            const d = Math.sqrt(d2) / r;
+            const nook = this.nook[i] === 1;
+            if (d2 > (nook ? rn2 : r2)) continue;
+            // The far side of a thin sheet faces the opposite way, so even nooks stop at -0.7.
+            if (this.nrm[i * 3] * n.x + this.nrm[i * 3 + 1] * n.y + this.nrm[i * 3 + 2] * n.z < (nook ? -0.7 : -0.2)) continue;
+            const d = Math.sqrt(d2) / (nook ? rn : r);
             fn(i, d < 0.55 ? 1 : 1 - (d - 0.55) / 0.45);
           }
         }

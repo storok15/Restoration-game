@@ -123,6 +123,18 @@ function screwHole(local: THREE.Vector3, axis: THREE.Vector3) {
   return g;
 }
 
+/**
+ * Directions the camera can look at a part from: all the way round, from well underneath
+ * (pitch -1.1) to high above (pitch 0.9 on the strip stand, 1.1 in the booths).
+ */
+const VIEWS: THREE.Vector3[] = [];
+for (const el of [-1.0, -0.6, -0.2, 0.2, 0.55, 0.85]) {
+  for (let k = 0; k < 12; k++) {
+    const az = ((k + (el > 0 ? 0.5 : 0)) / 12) * Math.PI * 2;
+    VIEWS.push(new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)));
+  }
+}
+
 function decodeDataUrl(url: string): ArrayBuffer {
   const bin = atob(url.slice(url.indexOf(',') + 1));
   const out = new Uint8Array(bin.length);
@@ -147,6 +159,8 @@ export class Truck {
   private screwTemplate!: THREE.Object3D;
   private dish!: THREE.Object3D;
   private lampMat: THREE.Material | null = null;
+  /** Pending reachability passes, one per scrubbable part. */
+  private reachJobs: Generator<void, void>[] = [];
 
   static async load(world: World, spec: TruckSpec, seed: number): Promise<Truck> {
     const gltf = await new GLTFLoader().parseAsync(decodeDataUrl(spec.glb), '');
@@ -237,6 +251,12 @@ export class Truck {
     const group = scene.getObjectByName(ps.group)!;
     const mesh = scene.getObjectByName(ps.scrub!) as THREE.Mesh;
     const surf = new Surface3D(mesh.geometry, ps.tex!, { oldPaint: ps.oldPaint ? this.spec.oldPaint : null, seed });
+    // Parts are only ever turned about the vertical in the booths and on the strip stand, so camera
+    // directions in the piece's own frame are the views the player has. Bring them into mesh space.
+    scene.updateMatrixWorld(true);
+    const toMesh = group.matrixWorld.clone().invert().multiply(mesh.matrixWorld).invert();
+    // Runs a slice per frame in update(), long before the first scrub stage.
+    this.reachJobs.push(surf.limitToReachable(VIEWS.map((d) => d.clone().transformDirection(toMesh))));
     const mat = new THREE.MeshPhysicalMaterial({
       map: surf.map, roughnessMap: surf.ormMap, metalnessMap: surf.ormMap,
       roughness: 1, metalness: 1, clearcoat: 0, clearcoatRoughness: 0.12,
@@ -392,8 +412,19 @@ export class Truck {
     }
   }
 
+  /** Finish the reachability passes now (a scrub stage needs them). */
+  settleReach() {
+    for (const job of this.reachJobs) while (!job.next().done);
+    this.reachJobs = [];
+  }
+
   /** Push changed texture texels to the GPU. */
   refresh(dt: number) {
+    // A few milliseconds a frame on the reachability passes.
+    const until = performance.now() + 6;
+    while (this.reachJobs.length && performance.now() < until) {
+      if (this.reachJobs[0].next().done) this.reachJobs.shift();
+    }
     for (const n of Object.values(this.nodes)) n.surf.update(dt);
   }
 
