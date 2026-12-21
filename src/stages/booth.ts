@@ -68,6 +68,7 @@ export class BoothStage implements Stage {
     this.step = this.cfg.step;
     if (this.colors.length > 8) this.swatchR = 24;
     const w = g.world, t = g.truck;
+    t.settleReach();
     this.room = blastCabinet(job);
     if (job === 'blast') this.tool = blastGun();
     else {
@@ -177,6 +178,7 @@ export class BoothStage implements Stage {
     this.dirty = false;
     if (this.progress >= 0.995 && !this.praised) {
       this.praised = true;
+      s.finishNooks(this.job, this.color);
       this.g.sfx.tada();
       this.g.toast('Flawless!');
     }
