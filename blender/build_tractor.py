@@ -35,9 +35,13 @@ ch = [
     box('bell', (0.7, 0.56, 0.56), (-0.35, 0, 1.0), bev=0.05),
     box('gearbox', (1.0, 1.0, 0.75), (-1.15, 0, 1.15), bev=0.06),
     box('deck', (1.25, 1.62, 0.05), (-1.075, 0, DECK_TOP - 0.025), bev=0.012),
-    box('drawbar', (0.5, 0.2, 0.06), (-1.85, 0, 0.9), bev=0.015),
-    box('hitch', (0.1, 0.5, 0.3), (-1.67, 0, 0.95), bev=0.02),
+    box('hitch', (0.1, 0.5, 0.3), (-1.69, 0, 0.95), bev=0.02),
 ]
+# Drawbar: cut its pin hole on its own (a boolean on the joined chassis
+# dropped pieces of it), then let it run back into the gearbox.
+drawbar = box('drawbar', (0.6, 0.2, 0.06), (-1.8, 0, 0.9), bev=0.015)
+boolean(drawbar, cyl('pin_hole', 0.05, 0.3, (-2.0, 0, 0.9), 'Z', segs=16))
+ch.append(drawbar)
 for i in range(4):
     ch.append(cyl('plug', 0.035, 0.08, (0.4 + i * 0.35, 0, 1.56), 'Z', segs=12))
 for sgn in (-1, 1):
@@ -52,8 +56,6 @@ for sgn in (-1, 1):
         ch.append(box('fin', (0.02, 0.03, 0.7), (1.965, sgn * (0.06 + k * 0.05), 1.38)))
 CHASSIS_MESH = join('chassis_frame', ch)
 CHASSIS_MESH.parent = CHASSIS
-# The drawbar hole.
-boolean(CHASSIS_MESH, cyl('pin_hole', 0.05, 0.3, (-2.0, 0, 0.9), 'Z', segs=16))
 
 # ---------------------------------------------------------------- hood with the dash at its back
 
