@@ -68,7 +68,7 @@ function pickPiece(g: Game, p: Ptr, ids: string[], groupOf: (id: string) => THRE
 /** A piece's middle when it is at home, in the truck's own frame. */
 function homeCenterTruck(g: Game, id: string) {
   const n = g.truck.pieces[id];
-  return n.home.clone().add(n.center.clone().applyQuaternion(n.homeQuat));
+  return n.home.clone().add(g.truck.grabPoint(id).applyQuaternion(n.homeQuat));
 }
 
 /** World position of a piece's middle when it is at home (the truck may be turned). */
@@ -93,9 +93,12 @@ function pieceHint(g: Game, id: string, text: string): Hint {
 
 /** Instruction when the screws left are all out of view. */
 function findScrewsText(g: Game, list: Screw[], turned: boolean) {
-  if (list.some((s) => fromBelow(g.truck, s)) && g.truck.turnGoal.tilt < TILT_UNDER * 0.6) return 'Drag up to tip the truck and see underneath';
-  return turned ? 'Spin the truck to find the other screws' : 'Drag empty space to spin the truck around';
+  const noun = g.truck.spec.noun ?? 'truck';
+  if (list.some((s) => fromBelow(g.truck, s)) && g.truck.turnGoal.tilt < TILT_UNDER * 0.6) return `Drag up to tip the ${noun} and see underneath`;
+  return turned ? `Spin the ${noun} to find the other screws` : `Drag empty space to spin the ${noun} around`;
 }
+
+const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
 function wiggle(g: Game, obj: THREE.Object3D) {
   const base = obj.quaternion.clone();
@@ -191,10 +194,10 @@ export class DisassembleStage extends ScrewStage implements Stage {
     this.g.sfx.pick();
     if (node.spec.kind !== 'metal') this.g.sfx.clink();
     // Lay it on the bench; wheels go on a stack.
-    const slot = isWheel(t, id) ? this.stack.push(id) - 1 : 0;
-    t.moveTo(id, t.benchPose(id, slot), 0.85, 1.8, () => this.g.sfx.clunk());
+    if (isWheel(t, id)) this.stack.push(id);
+    t.moveTo(id, isWheel(t, id) ? t.stackPose(this.stack, id) : t.benchPose(id), 0.85, 1.8, () => this.g.sfx.clunk());
     if (!this.wide) { this.wide = true; frameBench(this.g); }
-    if (this.next()) { this.g.sfx.tada(); this.g.toast('Truck taken apart!'); }
+    if (this.next()) { this.g.sfx.tada(); this.g.toast(`${cap(this.g.truck.spec.noun ?? 'truck')} taken apart!`); }
     return true;
   }
 
@@ -255,7 +258,7 @@ export class RebuildStage extends ScrewStage implements Stage {
       n.group.visible = true;
       t.toBench(id);
       // Waiting on the bench where it was left.
-      t.moveTo(id, t.benchPose(id, isWheel(t, id) ? this.stack.indexOf(id) : 0), 0);
+      t.moveTo(id, isWheel(t, id) ? t.stackPose(this.stack, id) : t.benchPose(id), 0);
       const ghost = new THREE.Group();
       ghost.position.copy(n.home);
       ghost.quaternion.copy(n.homeQuat);
@@ -313,7 +316,7 @@ export class RebuildStage extends ScrewStage implements Stage {
       if (isWheel(t, id)) {
         // Wheels above it on the stack drop down.
         this.stack = this.stack.filter((w) => w !== id);
-        this.stack.forEach((w, i) => t.moveTo(w, t.benchPose(w, i), 0.3, 0));
+        this.stack.forEach((w) => t.moveTo(w, t.stackPose(this.stack, w), 0.3, 0));
       }
       return true;
     }
@@ -345,7 +348,7 @@ export class RebuildStage extends ScrewStage implements Stage {
     if (!this.done && !this.ghosts.size && t.screws.every((x) => x.state === 'in') && t.movable.every((id) => !t.pieces[id].removed)) {
       this.done = true;
       this.g.sfx.tada();
-      this.g.toast('Truck rebuilt!');
+      this.g.toast(`${cap(this.g.truck.spec.noun ?? 'truck')} rebuilt!`);
     }
   }
 

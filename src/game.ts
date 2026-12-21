@@ -340,7 +340,7 @@ export class Game {
     const rowY = (i: number) => m.y + 8 + i * ROW_H + ROW_H / 2;
     if (this.menu === 'confirm') {
       text(ctx, 'Leave this level?', m.x + 26, rowY(0), 30, '#f8fafc', 'left', '800');
-      text(ctx, 'Your progress on this truck', m.x + 26, rowY(1) - 16, 22, 'rgba(255,255,255,0.7)', 'left', '600');
+      text(ctx, `Your progress on this ${this.truck.spec.noun ?? 'truck'}`, m.x + 26, rowY(1) - 16, 22, 'rgba(255,255,255,0.7)', 'left', '600');
       text(ctx, 'will not be saved.', m.x + 26, rowY(1) + 16, 22, 'rgba(255,255,255,0.7)', 'left', '600');
       const b = this.confirmBtns();
       for (const [rect, label, color] of [[b.stay, 'Stay', '#334155'], [b.leave, 'Leave', '#dc2626']] as const) {

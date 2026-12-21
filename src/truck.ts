@@ -27,6 +27,10 @@ export interface PieceSpec {
   tex?: number;
   oldPaint?: boolean;
   wheel?: boolean;
+  /** Wheels of their own size (the tractor's): scale, hub face and axle end, instead of the truck's. */
+  wheelK?: number;
+  hubFace?: number;
+  axleEnd?: number;
   /** The frame stays on the truck. */
   frame?: boolean;
   /** Mounted on this piece: it must come off first and go back after it. */
@@ -59,6 +63,8 @@ export interface TruckSpec {
   strip: { layout: { id: string; rot?: number }[]; height: number };
   /** Instruction while mounted pieces are still on. */
   popText: string;
+  /** What the player calls it in messages (default "truck"). */
+  noun?: string;
   /** Light bar with lamps lamp_0.. on the given piece; these start broken. */
   lamps?: { piece: string; broken: number[] };
 }
@@ -265,9 +271,10 @@ export class Truck {
     // One screw in each hub (wheels are modeled with their outer face toward local +z), into the axle end.
     for (const id of this.wheelIds) {
       const g = this.pieces[id].group;
-      const local = new THREE.Vector3(0, 0, spec.hub.face);
+      const ps = this.pieces[id].spec;
+      const local = new THREE.Vector3(0, 0, ps.hubFace ?? spec.hub.face);
       const hub = local.clone().applyQuaternion(g.quaternion).add(g.position);
-      this.addScrew(id, local, new THREE.Vector3(0, 0, 1), { part: this.frameId, at: new THREE.Vector3(hub.x, hub.y, Math.sign(hub.z) * (spec.hub.axleEnd + 0.004)) });
+      this.addScrew(id, local, new THREE.Vector3(0, 0, 1), { part: this.frameId, at: new THREE.Vector3(hub.x, hub.y, Math.sign(hub.z) * ((ps.axleEnd ?? spec.hub.axleEnd) + 0.004)) });
     }
     this.buildHull();
   }
@@ -536,13 +543,61 @@ export class Truck {
   }
 
   /** Pose that lays a piece on the bench; wheels stack, `slot` counts from the bottom. */
+  private grabs = new Map<string, THREE.Vector3>();
+
+  /**
+   * A point on the piece itself near its middle (group space), for hints to point at and taps to
+   * hit: the middle of a piece's box can be in thin air (a seat on a spring, a steering wheel).
+   */
+  grabPoint(id: string): THREE.Vector3 {
+    let p = this.grabs.get(id);
+    if (p) return p.clone();
+    const pc = this.pieces[id], g = pc.group;
+    g.updateMatrixWorld(true);
+    const inv = g.matrixWorld.clone().invert();
+    const v = new THREE.Vector3(), m = new THREE.Matrix4();
+    let best = Infinity;
+    p = pc.center.clone();
+    g.traverse((o) => {
+      if (!(o instanceof THREE.Mesh) || o.name === 'screw_hole' || this.screws.some((s) => s.mesh === o || s.mesh.children.includes(o))) return;
+      m.multiplyMatrices(inv, o.matrixWorld);
+      const pos = o.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i += 3) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(m);
+        const d = v.distanceToSquared(pc.center);
+        if (d < best) { best = d; p!.copy(v); }
+      }
+    });
+    this.grabs.set(id, p);
+    return p.clone();
+  }
+
+  /** Scale of a wheel (its own, or the truck's). */
+  wheelK(id: string) {
+    return this.pieces[id].spec.wheelK ?? this.spec.wheelK;
+  }
+
+  /**
+   * Pose of a wheel in its pile on the bench: on top of the wheels before it in `stack` that share
+   * its bench spot (wheels of different sizes can have different piles).
+   */
+  stackPose(stack: string[], id: string) {
+    const b = this.pieces[id].spec.bench;
+    const pose = this.restPose(id, b.x, b.z, b.q);
+    for (const w of stack.slice(0, Math.max(0, stack.indexOf(id)))) {
+      const o = this.pieces[w].spec.bench;
+      if (o.x === b.x && o.z === b.z) pose.pos.y += this.restPose(w, o.x, o.z, o.q).h;
+    }
+    return pose;
+  }
+
   benchPose(id: string, slot = 0): { pos: THREE.Vector3; quat: THREE.Quaternion } {
     const b = this.pieces[id].spec.bench;
     return this.restPose(id, b.x, b.z, b.q, slot);
   }
 
   /** Pose that rests a piece on the bench at (x, z), turned by q; `slot` stacks it on copies of itself. */
-  restPose(id: string, x: number, z: number, q: THREE.Quaternion, slot = 0): { pos: THREE.Vector3; quat: THREE.Quaternion } {
+  restPose(id: string, x: number, z: number, q: THREE.Quaternion, slot = 0): { pos: THREE.Vector3; quat: THREE.Quaternion; h: number } {
     const g = this.pieces[id].group;
     const keepP = g.position.clone(), keepQ = g.quaternion.clone();
     g.position.set(0, 0, 0);
@@ -559,7 +614,7 @@ export class Truck {
     g.updateMatrixWorld(true);
     const c = box.getCenter(new THREE.Vector3());
     const h = box.max.y - box.min.y;
-    return { pos: new THREE.Vector3(x - c.x, -box.min.y + slot * h, z - c.z), quat: q.clone() };
+    return { pos: new THREE.Vector3(x - c.x, -box.min.y + slot * h, z - c.z), quat: q.clone(), h };
   }
 
   /** Fly a piece to a pose (position arc plus turn). */

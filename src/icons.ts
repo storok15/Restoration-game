@@ -122,10 +122,28 @@ export function paintDrop(ctx: CanvasRenderingContext2D, x: number, y: number, s
 }
 
 /** Little truck, side view, centred on (x, y): a monster truck or a pickup. */
-export function truck(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, color: string, kind: 'monster' | 'pickup' = 'monster') {
+export function truck(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, color: string, kind: 'monster' | 'pickup' | 'tractor' = 'monster') {
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(s / 100, s / 100);
+  if (kind === 'tractor') {
+    // Hood and exhaust in front, seat and big fender at the back.
+    ctx.fillStyle = color;
+    ctx.beginPath(); ctx.roundRect(-6, -18, 50, 18, 5); ctx.fill();
+    ctx.fillRect(28, -32, 5, 16);
+    ctx.beginPath(); ctx.arc(-24, 4, 30, Math.PI, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#111827';
+    ctx.fillRect(-14, -36, 4, 16);
+    ctx.beginPath(); ctx.arc(-12, -38, 8, 0, Math.PI * 2); ctx.lineWidth = 3; ctx.strokeStyle = '#111827'; ctx.stroke();
+    for (const [wx, wy, wr] of [[-24, 10, 24], [32, 18, 12]]) {
+      ctx.fillStyle = '#111827';
+      ctx.beginPath(); ctx.arc(wx, wy, wr, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#9ca3af';
+      ctx.beginPath(); ctx.arc(wx, wy, wr * 0.42, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+    return;
+  }
   const big = kind === 'monster';
   const wr = big ? 19 : 13, wy = big ? 16 : 12;
   ctx.fillStyle = color;

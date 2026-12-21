@@ -27,6 +27,9 @@ export class TireStage implements Stage {
   private tires: string[] = [];
   private rims: string[] = [];
   private busy = false;
+  /** Heights of the tire and rim piles so far (wheels can differ in size). */
+  private tireTop = 0;
+  private rimTop = 0;
 
   constructor(private g: Game, private mode: 'off' | 'on') {
     this.step = g.stepIndex(mode === 'off' ? 'Tires' : 'Rebuild');
@@ -59,19 +62,19 @@ export class TireStage implements Stage {
   private setupPile() {
     const t = this.g.truck;
     this.pile = [...t.wheelIds];
-    this.pile.forEach((id, i) => {
+    this.pile.forEach((id) => {
       this.progress[id] = 0;
       t.toBench(id);
       const n = t.nodes[id];
       n.group.visible = true;
       t.wheels[id].tire.visible = true;
-      t.moveTo(id, t.benchPose(id, i), 0);
+      t.moveTo(id, t.stackPose(this.pile, id), 0);
     });
     this.g.world.frame(7.6, 3.2, new THREE.Vector3(1, 0.7, 0.2), { yaw: 0, pitch: 0.72 });
   }
 
-  /** Pose that lays a tire flat on the tire pile at `slot`. */
-  private tirePose(tire: THREE.Object3D, slot: number) {
+  /** Pose that lays a tire flat on top of the tire pile. */
+  private tirePose(tire: THREE.Object3D) {
     const keepP = tire.position.clone(), keepQ = tire.quaternion.clone();
     tire.position.set(0, 0, 0);
     tire.quaternion.copy(LIE_FLAT);
@@ -81,7 +84,9 @@ export class TireStage implements Stage {
     tire.quaternion.copy(keepQ);
     tire.updateMatrixWorld(true);
     const c = box.getCenter(new THREE.Vector3()), h = box.max.y - box.min.y;
-    return { pos: new THREE.Vector3(TIRE_PILE.x - c.x, slot * h - box.min.y, TIRE_PILE.z - c.z), quat: LIE_FLAT.clone() };
+    const pos = new THREE.Vector3(TIRE_PILE.x - c.x, this.tireTop - box.min.y, TIRE_PILE.z - c.z);
+    this.tireTop += h;
+    return { pos, quat: LIE_FLAT.clone() };
   }
 
   /** Take the top wheel off the pile and stand it up in front of you. */
@@ -114,12 +119,14 @@ export class TireStage implements Stage {
     const t = this.g.truck;
     const w = t.wheels[id];
     t.bench.attach(w.tire);
-    const tp = this.tirePose(w.tire, this.tires.length);
+    const tp = this.tirePose(w.tire);
     this.tires.push(id);
     const fromQ = w.tire.quaternion.clone();
     this.g.world.tweens.arc(w.tire, tp.pos, 0.7, 1.0, () => this.g.sfx.clunk());
     this.g.world.tweens.add(0.7, (k) => w.tire.quaternion.slerpQuaternions(fromQ, tp.quat, k));
-    const rp = t.restPose(id, RIM_PILE.x, RIM_PILE.z, LIE_FLAT, this.rims.length);
+    const rp = t.restPose(id, RIM_PILE.x, RIM_PILE.z, LIE_FLAT);
+    rp.pos.y += this.rimTop;
+    this.rimTop += rp.h;
     this.rims.push(id);
     this.busy = true;
     setTimeout(() => {
@@ -137,7 +144,7 @@ export class TireStage implements Stage {
       if (this.active) return 'Press and hold the tire to pry it off the rim';
       return this.busy ? 'Tire off! Rim on one pile, tire on the other' : 'Tap the wheel pile to grab the next wheel';
     }
-    if (this.next()) return this.mode === 'off' ? 'Tires off! Now strip the paint.' : 'Tires on! Put the truck together.';
+    if (this.next()) return this.mode === 'off' ? 'Tires off! Now strip the paint.' : `Tires on! Put the ${this.g.truck.spec.noun ?? 'truck'} together.`;
     return this.mode === 'off' ? 'Press and hold a tire to pry it off the rim' : 'Press and hold a wheel to push its tire back on';
   }
 
@@ -178,7 +185,7 @@ export class TireStage implements Stage {
     // Lever hooked under the bead at the top of the tire, swinging forward.
     const c = t.nodes[id].group.position;
     this.lever.visible = true;
-    const k1 = t.spec.wheelK;
+    const k1 = t.wheelK(id);
     this.lever.position.set(c.x, c.y + 0.58 * k1, c.z + 0.36 * k1);
     this.lever.rotation.set(this.mode === 'off' ? 0.2 + k * 1.3 : 1.5 - k * 1.3, 0, 0);
     w.tire.visible = true;
