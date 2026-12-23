@@ -77,7 +77,7 @@ export function solderBench(colors: string[]) {
     for (const y of [0.025, 0.115]) s.add(mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.012, 28), dark, 0, y, 0));
     // Lying on their rims, so the wire color shows from above.
     s.rotation.z = Math.PI / 2;
-    s.position.set((i - (colors.length - 1) / 2) * 0.25 + 0.07, 0.115, 0.6);
+    s.position.set((i - (colors.length - 1) / 2) * 0.25 + 0.07, 0.115, 0.68);
     g.add(s);
   });
   return g;

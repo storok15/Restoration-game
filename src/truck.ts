@@ -34,8 +34,8 @@ export interface PieceSpec {
   axleEnd?: number;
   /** The frame stays on the truck. */
   frame?: boolean;
-  /** Mounted on this piece: it must come off first and go back after it. */
-  on?: string;
+  /** Mounted on this piece (or these): it must come off first and go back after it. */
+  on?: string | string[];
   /** Where it lies on the bench: spot (x, z) and how it is turned. */
   bench: { x: number; z: number; q: THREE.Quaternion };
   /** Turn in the booth so its best face starts toward the player. */
@@ -70,6 +70,19 @@ export interface TruckSpec {
   noun?: string;
   /** Light bar with lamps lamp_0.. on the given piece; these start broken. */
   lamps?: { piece: string; broken: number[] };
+  /** A steam engine: after the rebuild it gets oiled and driven round a loop of track. */
+  engine?: {
+    /** Driving wheels that turn and the rods their crank pins carry. */
+    wheels: string[];
+    rods: string[];
+    /** Wheel radius and how far the pin is from the wheel's center. */
+    radius: number;
+    pin: number;
+    /** Top of the smokestack. */
+    stack: V3;
+    /** Where it needs oil, and the way each spot faces. */
+    oil: { name: string; at: V3; axis: V3 }[];
+  };
   /** Circuit board whose snapped LED wires get replaced. */
   wiring?: WiringSpec;
 }
@@ -205,7 +218,7 @@ export class Truck {
       if (ps.kind === 'metal') { this.makeNode(ps, scene, seed + i * 7919); return; }
       const group = scene.getObjectByName(ps.group)!;
       this.root.add(group);
-      const center = new THREE.Box3().setFromObject(group).getCenter(new THREE.Vector3());
+      const center = group.worldToLocal(new THREE.Box3().setFromObject(group).getCenter(new THREE.Vector3()));
       this.pieces[ps.id] = { id: ps.id, spec: ps, group, center, removed: false, home: group.position.clone(), homeQuat: group.quaternion.clone() };
     });
     this.movable = spec.pieces.filter((p) => !p.frame).map((p) => p.id);
@@ -640,6 +653,16 @@ export class Truck {
     if (dur <= 0) { g.position.copy(pose.pos); g.quaternion.copy(pose.quat); done?.(); return; }
     this.world.tweens.arc(g, pose.pos.clone(), dur, height, done);
     this.world.tweens.add(dur, (k) => g.quaternion.slerpQuaternions(from, pose.quat, k));
+  }
+
+  /** Roll a steam engine's wheels forward to an angle; the side rods ride on the crank pins. */
+  rollWheels(angle: number) {
+    const e = this.spec.engine;
+    if (!e) return;
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -angle);
+    for (const id of e.wheels) this.pieces[id].group.quaternion.copy(q).multiply(this.pieces[id].homeQuat);
+    const off = new THREE.Vector3(0, -e.pin, 0).applyQuaternion(q);
+    for (const id of e.rods) this.pieces[id].group.position.copy(this.pieces[id].home).add(off).setY(this.pieces[id].home.y + off.y + e.pin);
   }
 
   goHome(id: string, dur = 0.8) {

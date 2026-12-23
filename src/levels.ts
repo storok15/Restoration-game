@@ -4,6 +4,7 @@ import { MONSTER } from './specs/monster';
 import { PICKUP } from './specs/pickup';
 import { ROBOT } from './specs/robot';
 import { TRACTOR } from './specs/tractor';
+import { TRAIN } from './specs/train';
 import type { TruckSpec } from './truck';
 
 export interface Level {
@@ -12,7 +13,7 @@ export interface Level {
   spec: TruckSpec;
   /** Toast when the rusty truck comes out. */
   intro: string;
-  icon: 'monster' | 'pickup' | 'tractor' | 'robot';
+  icon: 'monster' | 'pickup' | 'tractor' | 'robot' | 'train';
 }
 
 export const LEVELS: Level[] = [
@@ -20,6 +21,7 @@ export const LEVELS: Level[] = [
   { n: 2, name: 'Rusty Pickup Truck', spec: PICKUP, intro: 'Found at a yard sale: a rusty toy pickup!', icon: 'pickup' },
   { n: 3, name: 'Rusty Toy Tractor', spec: TRACTOR, intro: 'Found behind the farm shed: a rusty toy tractor!', icon: 'tractor' },
   { n: 4, name: 'Rusty Toy Robot', spec: ROBOT, intro: 'Found in the attic: a rusty toy robot!', icon: 'robot' },
+  { n: 5, name: 'Rusty Toy Train', spec: TRAIN, intro: 'Found under the stairs: a rusty toy train!', icon: 'train' },
 ];
 /** Slots shown on the board, including locked ones still to come. */
 export const LEVEL_SLOTS = 10;

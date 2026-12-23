@@ -121,11 +121,34 @@ export function paintDrop(ctx: CanvasRenderingContext2D, x: number, y: number, s
   });
 }
 
-/** Little truck, side view, centred on (x, y): a monster truck, a pickup or a tractor (or a robot, from the front). */
-export function truck(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, color: string, kind: 'monster' | 'pickup' | 'tractor' | 'robot' = 'monster') {
+/** Little truck, side view, centred on (x, y): a monster truck, a pickup or a tractor (or a train, or a robot from the front). */
+export function truck(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, color: string, kind: 'monster' | 'pickup' | 'tractor' | 'robot' | 'train' = 'monster') {
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(s / 100, s / 100);
+  if (kind === 'train') {
+    ctx.fillStyle = color;
+    // Cab, boiler, stack, dome and cowcatcher.
+    ctx.fillRect(-42, -30, 28, 40);
+    ctx.fillRect(-46, -36, 36, 7);
+    ctx.beginPath(); ctx.roundRect(-16, -18, 56, 26, 6); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(22, -18); ctx.lineTo(19, -38); ctx.lineTo(37, -38); ctx.lineTo(34, -18); ctx.fill();
+    ctx.beginPath(); ctx.arc(5, -18, 7, Math.PI, 0); ctx.fill();
+    ctx.fillRect(-44, 8, 84, 7);
+    ctx.beginPath(); ctx.moveTo(38, 10); ctx.lineTo(52, 30); ctx.lineTo(38, 30); ctx.fill();
+    ctx.fillStyle = '#bae6fd';
+    ctx.fillRect(-36, -23, 15, 14);
+    ctx.fillStyle = '#fde68a';
+    ctx.beginPath(); ctx.arc(42, -6, 6, 0, Math.PI * 2); ctx.fill();
+    for (const [wx, wr] of [[-28, 13], [1, 13], [27, 8]]) {
+      ctx.fillStyle = '#111827';
+      ctx.beginPath(); ctx.arc(wx, 31 - wr, wr, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#9ca3af';
+      ctx.beginPath(); ctx.arc(wx, 31 - wr, wr * 0.42, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+    return;
+  }
   if (kind === 'robot') {
     ctx.fillStyle = color;
     // Head, body, arms, legs and feet.

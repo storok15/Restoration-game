@@ -159,6 +159,24 @@ export class Sfx {
   clunk() { this.tone('sine', 160, 50, 0.2, 0.5); }
   /** Wire cutters. */
   snip() { this.tone('square', 1800, 500, 0.05, 0.08); this.tone('triangle', 2600, 1200, 0.08, 0.2, 0.05); }
+  /** One puff of a steam engine. */
+  chuff() {
+    if (!this.ctx || !this.noise || this.muted) return;
+    const t = this.ctx.currentTime;
+    const s = this.ctx.createBufferSource(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
+    s.buffer = this.noise;
+    f.type = 'bandpass';
+    f.frequency.value = 700;
+    f.Q.value = 0.8;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.28, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+    s.connect(f).connect(g).connect(this.ctx.destination);
+    s.start(t, Math.random());
+    s.stop(t + 0.18);
+  }
+  /** Steam whistle. */
+  whistle() { [622, 740, 932].forEach((f) => { this.tone('triangle', f * 0.94, f, 0.25, 0.09); this.tone('triangle', f, f * 0.97, 0.7, 0.09, 0.3); }); }
   /** A light coming on. */
   zap() { this.tone('sawtooth', 120, 900, 0.12, 0.06); this.tone('triangle', 880, 1320, 0.3, 0.18, 0.1); }
   pick() { this.tone('sine', 700, 900, 0.06, 0.15); }

@@ -8,6 +8,7 @@ import { ScrubStage } from './stages/scrub';
 import { TireStage } from './stages/tires';
 import { LampStage } from './stages/lamps';
 import { SolderStage } from './stages/solder';
+import { OilStage, TrackStage } from './stages/engine';
 import { TitleStage } from './stages/title';
 import { persist, save } from './save';
 import { World } from './three/world';
@@ -50,6 +51,8 @@ export const STEPS = ['Take apart', 'Tires', 'Strip', 'Sandblast', 'Paint', 'Reb
 export const FIX_LIGHTS = 'Fix lights';
 /** Extra step, after painting, for toys with a circuit board to rewire. */
 export const SOLDER = 'Solder';
+/** Last step for a steam engine: oil it, lay the track and drive it. */
+export const TEST_RUN = 'Test run';
 export type Job = 'strip' | 'blast' | 'paint';
 
 export const HUD_TOP = 232;
@@ -97,12 +100,13 @@ export class Game {
 
   /** The progress steps for this truck. */
   get steps(): string[] {
-    const { lamps, wiring } = this.truck.spec;
+    const { lamps, wiring, engine } = this.truck.spec;
     return [
       ...STEPS.slice(0, 5).filter((s) => s !== 'Tires' || this.truck.wheelIds.length),
       ...(lamps ? [FIX_LIGHTS] : []),
       ...(wiring ? [SOLDER] : []),
       ...STEPS.slice(5),
+      ...(engine ? [TEST_RUN] : []),
     ];
   }
 
@@ -127,6 +131,7 @@ export class Game {
       ...(this.truck.wiring ? [() => new SolderStage(this)] : []),
       ...(wheels ? [() => new TireStage(this, 'on')] : []),
       () => new RebuildStage(this),
+      ...(this.truck.spec.engine ? [() => new OilStage(this), () => new TrackStage(this)] : []),
       () => new RevealStage(this),
     ];
     if (i < makers.length) this.stage = makers[i]();

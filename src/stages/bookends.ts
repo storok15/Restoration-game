@@ -41,6 +41,7 @@ export class RevealStage implements Stage {
     for (const id of t.wheelIds) t.wheels[id].tire.visible = true;
     t.turntable.visible = true;
     t.wiring?.setPower('show');
+    t.rollWheels(0);
     frameTruck(g, 0.5, 0.22);
     const colors = ['#f87171', '#fbbf24', '#34d399', '#60a5fa', '#c084fc'];
     for (let i = 0; i < 300; i++) {

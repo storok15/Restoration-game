@@ -71,7 +71,31 @@ export class SolderStage implements Stage {
     this.parkIron();
     g.world.frame(0.95, 1.0, SPOT, { yaw: 0, pitch: 1.12 });
     g.world.snap();
-    g.toast(`${this.wiring.wires.length} wires snapped, so the lights are dead!`, 2.6);
+    const n = this.wiring.wires.length;
+    g.toast(this.wiring.deadBulb ? `The bulb is burnt out and ${n} wires snapped!` : `${n} wires snapped, so the lights are dead!`, 2.6);
+  }
+
+  /** More than one light on the board (the robot's), not a single headlight. */
+  private get many() { return new Set(this.wiring.wires.map((w) => w.spec.led)).size > 1; }
+
+  private bulbWorld() { return this.wiring.deadBulb!.mesh.getWorldPosition(new THREE.Vector3()); }
+
+  /** The old bulb flies off and a new one pops in. */
+  private swapBulb() {
+    const { mesh, mat } = this.wiring.deadBulb!;
+    const old = new THREE.Mesh(mesh.geometry, mat.clone());
+    this.g.truck.bench.add(old);
+    mesh.getWorldPosition(old.position);
+    mesh.getWorldQuaternion(old.quaternion);
+    this.g.world.tweens.arc(old, old.position.clone().add(new THREE.Vector3(-1.6, 0.3, 0.9)), 0.6, 0.5, () => {
+      old.removeFromParent();
+      old.material.dispose();
+    });
+    this.wiring.fixBulb();
+    this.g.world.tweens.add(0.35, (k) => mesh.scale.setScalar(0.3 + 0.7 * k + Math.sin(k * Math.PI) * 0.25));
+    this.g.sfx.clink();
+    this.g.sfx.pick();
+    this.g.toast('New bulb in! Now the wires.');
   }
 
   /** World and HUD position of a joint. */
@@ -87,7 +111,8 @@ export class SolderStage implements Stage {
   }
 
   instruction() {
-    if (this.done) return 'Every light works! Tap Next.';
+    if (this.done) return this.many ? 'Every light works! Tap Next.' : 'The headlight works! Tap Next.';
+    if (this.wiring.deadBulb) return 'Tap the burnt-out bulb to put in a new one';
     const n = this.cur.spec.name;
     if (this.cur.state === 'broken') return `Tap the broken ${n} wire to pull it out`;
     if (this.cur.state === 'empty') return `Drag a new ${n} wire from one pad to the other`;
@@ -122,6 +147,11 @@ export class SolderStage implements Stage {
 
   down(p: Ptr) {
     if (this.done) return true;
+    if (this.wiring.deadBulb) {
+      if (dist(p, this.g.screenOf(this.bulbWorld())) < 90) this.swapBulb();
+      else this.g.toast('Swap the burnt-out bulb first');
+      return true;
+    }
     const loose = this.jointAt(p, 'loose');
     if (loose) {
       this.cur = loose.wire;
@@ -213,14 +243,14 @@ export class SolderStage implements Stage {
     this.sparkle(wire);
     const left = this.wiring.left;
     if (left.length) {
-      this.g.toast(`${cap(wire.spec.name)} light works! ${left.length} to go`);
+      this.g.toast(`${cap(wire.spec.name)} ${wire.light.on ? 'light works' : 'wire is in'}! ${left.length} to go`);
       this.cur = left[0];
       return;
     }
     this.done = true;
     this.wiring.setPower('chase');
     this.g.sfx.tada();
-    this.g.toast('All the lights work!', 2.6);
+    this.g.toast(this.many ? 'All the lights work!' : 'Let there be light!', 2.6);
   }
 
   private sparkle(w: Wire) {
@@ -288,8 +318,9 @@ export class SolderStage implements Stage {
 
   hud(ctx: CanvasRenderingContext2D) {
     const total = this.wiring.wires.length;
-    text(ctx, `Lights working: ${total - this.wiring.left.length} of ${total}`, W / 2, 212, 20, '#cbd5e1', 'center', '600');
+    text(ctx, `${this.many ? 'Lights working' : 'Wires fixed'}: ${total - this.wiring.left.length} of ${total}`, W / 2, 212, 20, '#cbd5e1', 'center', '600');
     if (this.done) return;
+    if (this.wiring.deadBulb) { this.ring(ctx, this.g.screenOf(this.bulbWorld()), 72 + Math.sin(this.t * 5) * 4, '#ef4444'); return; }
     const w = this.cur, [a, b] = w.joints.map((j) => this.screen(j));
     const pulse = Math.sin(this.t * 5) * 4;
     ctx.save();
@@ -354,7 +385,8 @@ export class SolderStage implements Stage {
   }
 
   hint(): Hint | null {
-    if (this.done) return { text: 'All the lights work! Tap Next.' };
+    if (this.done) return { text: 'All fixed! Tap Next.' };
+    if (this.wiring.deadBulb) return { text: 'Tap the burnt-out bulb to put in a new one', at: this.bulbWorld() };
     const w = this.cur, n = w.spec.name;
     if (w.state === 'broken') {
       return { text: `Tap this snapped ${n} wire to pull it out`, at: this.world(w.joints[0]).lerp(this.world(w.joints[1]), 0.5) };

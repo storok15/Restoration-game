@@ -5,7 +5,7 @@ import type { V3 } from '../truck';
 import { damp, rng } from '../util';
 
 export interface WireSpec {
-  /** Mesh name of the LED it lights. */
+  /** Mesh name of the light it feeds. Wires can share one: it comes on once they are all in. */
   led: string;
   /** Color name used in messages ("The red light works!"). */
   name: string;
@@ -19,6 +19,11 @@ export interface WiringSpec {
   /** The piece that is the circuit board. */
   piece: string;
   wires: WireSpec[];
+  /** This light's bulb is burnt out and has to be swapped before the wires. */
+  bulb?: string;
+  /** Size of the glow round a light, and its color if not the wire's. */
+  glow?: number;
+  lightColor?: string;
   /** Lights elsewhere that come on once the whole board works and the toy is back together. */
   eyes?: { piece: string; meshes: string[]; color: string };
 }
@@ -53,7 +58,7 @@ class Halo extends THREE.Sprite {
 }
 
 /** A bulb with a glow round it. */
-interface Light { mat: THREE.MeshStandardMaterial; halo: THREE.Sprite; size: number; level: number; on: boolean }
+interface Light { mesh: THREE.Mesh; color: THREE.Color; mat: THREE.MeshStandardMaterial; halo: THREE.Sprite; size: number; level: number; on: boolean }
 
 const WIRE_R = 0.014;
 const copper = new THREE.MeshStandardMaterial({ color: '#d98a4e', metalness: 0.9, roughness: 0.3 });
@@ -86,6 +91,8 @@ function tube(pts: THREE.Vector3[], r: number, mat: THREE.Material) {
 
 export class Wiring {
   readonly wires: Wire[];
+  /** The burnt-out bulb still to swap, if any. */
+  deadBulb: Light | null = null;
   private eyes: Light[] = [];
   private mats = new Map<Wire, THREE.MeshStandardMaterial>();
   /** off: no power; board: each LED lights when its wire is done; show: everything on, twinkling. */
@@ -94,11 +101,20 @@ export class Wiring {
 
   constructor(readonly spec: WiringSpec, private board: THREE.Object3D, eyeRoot: THREE.Object3D | null, seed: number) {
     const rnd = rng(seed);
+    const lights = new Map<string, Light>();
+    for (const ws of spec.wires) {
+      if (!lights.has(ws.led)) lights.set(ws.led, this.light(board.getObjectByName(ws.led) as THREE.Mesh, spec.lightColor ?? ws.color, spec.glow ?? 0.5));
+    }
+    if (spec.bulb) {
+      this.deadBulb = lights.get(spec.bulb)!;
+      this.deadBulb.mat.color.set('#2a2420');
+      this.deadBulb.mat.roughness = 0.75;
+    }
     this.wires = spec.wires.map((ws, i) => {
       const w: Wire = {
         spec: ws, state: 'broken', arch: 0.05 + (i % 2) * 0.045,
         joints: [this.joint(ws.from), this.joint(ws.to)],
-        light: this.light(board.getObjectByName(ws.led) as THREE.Mesh, ws.color, 0.5),
+        light: lights.get(ws.led)!,
         body: new THREE.Group(),
       };
       this.mats.set(w, new THREE.MeshStandardMaterial({ color: ws.color, roughness: 0.4 }));
@@ -123,6 +139,11 @@ export class Wiring {
     const c = new THREE.Color(color);
     const mat = new THREE.MeshStandardMaterial({ color: c.clone().multiplyScalar(0.4), emissive: c, emissiveIntensity: 0, roughness: 0.15 });
     mesh.material = mat;
+    // Centre the bulb on its own origin so it can pop in place.
+    mesh.geometry.computeBoundingBox();
+    const mid = mesh.geometry.boundingBox!.getCenter(new THREE.Vector3());
+    mesh.geometry.translate(-mid.x, -mid.y, -mid.z);
+    mesh.position.add(mid);
     mesh.geometry.computeBoundingBox();
     const halo = new Halo(new THREE.SpriteMaterial({ map: glow(), color: c, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0 }));
     mesh.geometry.boundingBox!.getCenter(halo.position);
@@ -130,7 +151,7 @@ export class Wiring {
     halo.scale.setScalar(size);
     halo.visible = false;
     mesh.add(halo);
-    return { mat, halo, size, level: 0, on: false };
+    return { mesh, color: c, mat, halo, size, level: 0, on: false };
   }
 
   private clear(w: Wire) {
@@ -165,6 +186,18 @@ export class Wiring {
       }
     }
   }
+
+  /** Put a good bulb in place of the burnt-out one. */
+  fixBulb() {
+    const l = this.deadBulb;
+    if (!l) return;
+    l.mat.color.copy(l.color).multiplyScalar(this.spec.lightColor ? 0.75 : 0.4);
+    l.mat.roughness = 0.15;
+    this.deadBulb = null;
+  }
+
+  /** Lights on the board, each once. */
+  private get lights() { return [...new Set(this.wires.map((w) => w.light))]; }
 
   /** Take the old wire (and its crumbly solder) off the board; the caller animates the pieces away. */
   pull(w: Wire): THREE.Group {
@@ -216,7 +249,11 @@ export class Wiring {
   seal(w: Wire, j: Joint) {
     j.done = true;
     this.melt(j, Math.max(j.heat, 0.6));
-    if (w.joints.every((x) => x.done)) { w.state = 'done'; w.light.on = true; return true; }
+    if (w.joints.every((x) => x.done)) { 
+      w.state = 'done';
+      w.light.on = this.wires.every((x) => x.light !== w.light || x.state === 'done');
+      return true;
+    }
     return false;
   }
 
@@ -224,6 +261,7 @@ export class Wiring {
 
   /** Skip straight to working wires (a toy that was already restored). */
   repairAll() {
+    this.fixBulb();
     for (const w of this.left) {
       if (w.state === 'broken') {
         const old = this.pull(w);
@@ -240,21 +278,23 @@ export class Wiring {
 
   dispose() {
     for (const m of this.mats.values()) m.dispose();
-    for (const l of [...this.wires.map((w) => w.light), ...this.eyes]) { l.mat.dispose(); l.halo.material.dispose(); }
+    for (const l of [...this.lights, ...this.eyes]) { l.mat.dispose(); l.halo.material.dispose(); }
   }
 
   update(dt: number) {
     this.t += dt;
-    const t = this.t, n = this.wires.length;
-    this.wires.forEach((w, i) => {
+    const t = this.t, lights = this.lights, n = lights.length;
+    lights.forEach((l, i) => {
       let want = 0;
-      if (w.light.on) {
+      if (l.on) {
         if (this.power === 'board') want = 1;
+        // A lone headlight flashes, then shines steadily.
+        else if (n === 1) want = this.power === 'off' ? 0 : this.power === 'chase' && t < 1.2 && Math.floor(t * 8) % 2 ? 0.1 : 1;
         else if (this.power === 'chase') want = Math.floor(t * 8) % n === i ? 1.3 : 0.08;
         // Lights take turns dimming, like an old robot thinking.
         else if (this.power === 'show') want = Math.sin(t * 2.6 - i * 1.5) > -0.35 ? 1 : 0.15;
       }
-      this.shine(w.light, want, dt);
+      this.shine(l, want, dt);
     });
     // The eyes blink every few seconds.
     const eyes = this.power === 'show' ? (t % 3.7 > 3.55 ? 0.1 : 1) : 0;
