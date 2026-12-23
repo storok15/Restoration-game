@@ -121,11 +121,58 @@ export function paintDrop(ctx: CanvasRenderingContext2D, x: number, y: number, s
   });
 }
 
-/** Little truck, side view, centred on (x, y): a monster truck or a pickup. */
-export function truck(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, color: string, kind: 'monster' | 'pickup' | 'tractor' = 'monster') {
+/** Little truck, side view, centred on (x, y): a monster truck, a pickup or a tractor (or a train, or a robot from the front). */
+export function truck(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, color: string, kind: 'monster' | 'pickup' | 'tractor' | 'robot' | 'train' = 'monster') {
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(s / 100, s / 100);
+  if (kind === 'train') {
+    ctx.fillStyle = color;
+    // Cab, boiler, stack, dome and cowcatcher.
+    ctx.fillRect(-42, -30, 28, 40);
+    ctx.fillRect(-46, -36, 36, 7);
+    ctx.beginPath(); ctx.roundRect(-16, -18, 56, 26, 6); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(22, -18); ctx.lineTo(19, -38); ctx.lineTo(37, -38); ctx.lineTo(34, -18); ctx.fill();
+    ctx.beginPath(); ctx.arc(5, -18, 7, Math.PI, 0); ctx.fill();
+    ctx.fillRect(-44, 8, 84, 7);
+    ctx.beginPath(); ctx.moveTo(38, 10); ctx.lineTo(52, 30); ctx.lineTo(38, 30); ctx.fill();
+    ctx.fillStyle = '#bae6fd';
+    ctx.fillRect(-36, -23, 15, 14);
+    ctx.fillStyle = '#fde68a';
+    ctx.beginPath(); ctx.arc(42, -6, 6, 0, Math.PI * 2); ctx.fill();
+    for (const [wx, wr] of [[-28, 13], [1, 13], [27, 8]]) {
+      ctx.fillStyle = '#111827';
+      ctx.beginPath(); ctx.arc(wx, 31 - wr, wr, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#9ca3af';
+      ctx.beginPath(); ctx.arc(wx, 31 - wr, wr * 0.42, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+    return;
+  }
+  if (kind === 'robot') {
+    ctx.fillStyle = color;
+    // Head, body, arms, legs and feet.
+    ctx.beginPath(); ctx.roundRect(-17, -38, 34, 24, 5); ctx.fill();
+    ctx.beginPath(); ctx.roundRect(-27, -11, 54, 38, 6); ctx.fill();
+    for (const s of [-1, 1]) {
+      ctx.beginPath(); ctx.roundRect(s * 35 - 5, -8, 10, 28, 5); ctx.fill();
+      ctx.fillRect(s * 12 - 5, 27, 10, 10);
+      ctx.beginPath(); ctx.roundRect(s * 13 - 11, 36, 22, 9, 3); ctx.fill();
+    }
+    ctx.fillRect(-1.5, -48, 3, 11);
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath(); ctx.arc(0, -49, 4.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#111827';
+    ctx.beginPath(); ctx.roundRect(-20, -3, 40, 20, 3); ctx.fill();
+    ctx.fillStyle = '#a5f3fc';
+    for (const s of [-1, 1]) { ctx.beginPath(); ctx.arc(s * 8, -27, 5, 0, Math.PI * 2); ctx.fill(); }
+    ['#ef4444', '#fbbf24', '#22c55e', '#3b82f6'].forEach((c, i) => {
+      ctx.fillStyle = c;
+      ctx.beginPath(); ctx.arc(-13.5 + i * 9, 7, 3.6, 0, Math.PI * 2); ctx.fill();
+    });
+    ctx.restore();
+    return;
+  }
   if (kind === 'tractor') {
     // Hood and exhaust in front, seat and big fender at the back.
     ctx.fillStyle = color;

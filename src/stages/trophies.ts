@@ -36,6 +36,7 @@ export class TrophyStage implements Stage {
     if (n === null) return false;
     if (this.focus === n) return false;
     if (!this.wall.hasTruck(n)) { this.g.sfx.clunk(); this.g.toast(this.loading ? 'Polishing trophies…' : 'Restore this one to fill the shelf'); return true; }
+    if (this.focus) this.wall.resetTurn(this.focus);
     this.focus = n;
     this.g.sfx.pick();
     const v = this.wall.slotView(n);
@@ -53,14 +54,13 @@ export class TrophyStage implements Stage {
 
   private back() {
     this.g.sfx.pick();
-    if (this.focus) { this.focus = null; this.frameWall(); return; }
+    if (this.focus) { this.wall.resetTurn(this.focus); this.focus = null; this.frameWall(); return; }
     this.wall.group.visible = false;
     this.g.goto(0);
   }
 
   update(dt: number) {
     this.t += dt;
-    if (this.focus) this.wall.spin(this.focus, dt * 0.35);
     this.wall.update(dt);
   }
 

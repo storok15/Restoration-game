@@ -7,6 +7,8 @@ import { BoothStage } from './stages/booth';
 import { ScrubStage } from './stages/scrub';
 import { TireStage } from './stages/tires';
 import { LampStage } from './stages/lamps';
+import { SolderStage } from './stages/solder';
+import { OilStage, TrackStage } from './stages/engine';
 import { TitleStage } from './stages/title';
 import { persist, save } from './save';
 import { World } from './three/world';
@@ -47,6 +49,10 @@ export interface Stage {
 export const STEPS = ['Take apart', 'Tires', 'Strip', 'Sandblast', 'Paint', 'Rebuild'];
 /** Extra step, after painting, for trucks with a light bar to fix. */
 export const FIX_LIGHTS = 'Fix lights';
+/** Extra step, after painting, for toys with a circuit board to rewire. */
+export const SOLDER = 'Solder';
+/** Last step for a steam engine: oil it, lay the track and drive it. */
+export const TEST_RUN = 'Test run';
 export type Job = 'strip' | 'blast' | 'paint';
 
 export const HUD_TOP = 232;
@@ -63,7 +69,8 @@ export class Game {
   readonly sfx = sfx;
   stage!: Stage;
   stageIndex = 0;
-  scores: Record<Job, number> = { strip: 0, blast: 0, paint: 0 };
+  /** How well each step went (0 to 1); solder only counts on toys with wiring. */
+  scores: Record<Job, number> & { solder?: number } = { strip: 0, blast: 0, paint: 0 };
   before: HTMLCanvasElement | null = null;
   /** The truck on screen is one the player already restored (shown on the start screen). */
   truckRestored = false;
@@ -93,7 +100,14 @@ export class Game {
 
   /** The progress steps for this truck. */
   get steps(): string[] {
-    return this.truck.spec.lamps ? [...STEPS.slice(0, 5), FIX_LIGHTS, ...STEPS.slice(5)] : STEPS;
+    const { lamps, wiring, engine } = this.truck.spec;
+    return [
+      ...STEPS.slice(0, 5).filter((s) => s !== 'Tires' || this.truck.wheelIds.length),
+      ...(lamps ? [FIX_LIGHTS] : []),
+      ...(wiring ? [SOLDER] : []),
+      ...STEPS.slice(5),
+      ...(engine ? [TEST_RUN] : []),
+    ];
   }
 
   stepIndex(name: string) { return this.steps.indexOf(name); }
@@ -105,16 +119,19 @@ export class Game {
     this.sfx.hiss(null);
     // Every stage starts with the truck square on the turntable.
     this.truck.setTurn(0, 0, true);
+    const wheels = this.truck.wheelIds.length > 0;
     const makers: (() => Stage)[] = [
       () => new TitleStage(this),
       () => new DisassembleStage(this),
-      () => new TireStage(this, 'off'),
+      ...(wheels ? [() => new TireStage(this, 'off')] : []),
       () => new ScrubStage(this, 'strip'),
       () => new BoothStage(this, 'blast'),
       () => new BoothStage(this, 'paint'),
       ...(this.truck.spec.lamps ? [() => new LampStage(this)] : []),
-      () => new TireStage(this, 'on'),
+      ...(this.truck.wiring ? [() => new SolderStage(this)] : []),
+      ...(wheels ? [() => new TireStage(this, 'on')] : []),
       () => new RebuildStage(this),
+      ...(this.truck.spec.engine ? [() => new OilStage(this), () => new TrackStage(this)] : []),
       () => new RevealStage(this),
     ];
     if (i < makers.length) this.stage = makers[i]();

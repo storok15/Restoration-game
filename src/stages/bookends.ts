@@ -11,7 +11,7 @@ const CARD_SHARE: Rect = { x: 90, y: 1092, w: 260, h: 92 };
 const CARD_CLOSE: Rect = { x: 370, y: 1092, w: 260, h: 92 };
 
 export class RevealStage implements Stage {
-  step = 6;
+  step: number;
   private t = 0;
   readonly quality: number;
   readonly stars: number;
@@ -25,7 +25,9 @@ export class RevealStage implements Stage {
 
   constructor(private g: Game) {
     const s = g.scores;
-    this.quality = (s.strip + s.blast + s.paint) / 3;
+    this.step = g.steps.length;
+    const parts = [s.strip, s.blast, s.paint, ...(s.solder === undefined ? [] : [s.solder])];
+    this.quality = parts.reduce((a, b) => a + b, 0) / parts.length;
     this.stars = this.quality >= 0.97 ? 3 : this.quality >= 0.9 ? 2 : 1;
     this.coins = 50 + this.stars * 50;
     save.coins += this.coins;
@@ -38,6 +40,8 @@ export class RevealStage implements Stage {
     for (const id of Object.keys(t.pieces)) { t.pieces[id].group.visible = true; t.toTruck(id); t.goHome(id, 0); }
     for (const id of t.wheelIds) t.wheels[id].tire.visible = true;
     t.turntable.visible = true;
+    t.wiring?.setPower('show');
+    t.rollWheels(0);
     frameTruck(g, 0.5, 0.22);
     const colors = ['#f87171', '#fbbf24', '#34d399', '#60a5fa', '#c084fc'];
     for (let i = 0; i < 300; i++) {

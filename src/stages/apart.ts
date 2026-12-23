@@ -5,19 +5,21 @@ import { Screw, TILT_UNDER, Truck } from '../truck';
 import { dist } from '../util';
 
 /** Mounted on another piece (glass, lights, trim): comes off before it, goes back after it. */
-const mountedOn = (t: Truck, id: string) => t.pieces[id].spec.on;
-const isMounted = (t: Truck, id: string) => !!mountedOn(t, id);
+const mountedOn = (t: Truck, id: string): string[] => [t.pieces[id].spec.on ?? []].flat();
+const isMounted = (t: Truck, id: string) => mountedOn(t, id).length > 0;
 const nameOf = (t: Truck, id: string) => t.pieces[id].spec.name;
 export const TRUCK_VIEW = { target: new THREE.Vector3(0.3, 1.6, 0.5), w: 6.4, h: 3.9 };
 
 export function frameTruck(g: Game, yaw = 0.45, pitch = 0.25) {
-  g.world.frame(TRUCK_VIEW.w, TRUCK_VIEW.h, TRUCK_VIEW.target, { yaw, pitch });
+  const v = g.truck.spec.view;
+  if (v) g.world.frame(v.w, v.h, new THREE.Vector3(TRUCK_VIEW.target.x, v.y, TRUCK_VIEW.target.z), { yaw, pitch });
+  else g.world.frame(TRUCK_VIEW.w, TRUCK_VIEW.h, TRUCK_VIEW.target, { yaw, pitch });
 }
 
 /** Wider view that takes in the parts laid out on the bench. */
 const BENCH_VIEW = { target: new THREE.Vector3(-0.2, 1.3, 0.7), w: 10, h: 5.2 };
 function frameBench(g: Game) {
-  g.world.frame(BENCH_VIEW.w, BENCH_VIEW.h, BENCH_VIEW.target);
+  g.world.frame(g.truck.spec.view?.benchW ?? BENCH_VIEW.w, BENCH_VIEW.h, BENCH_VIEW.target);
 }
 
 const isWheel = (t: Truck, id: string) => !!t.pieces[id].spec.wheel;
@@ -87,7 +89,7 @@ function screwHint(g: Game, list: Screw[], text: string): Hint | null {
 /** Point at a piece, turning the truck first if the spot is hidden. */
 function pieceHint(g: Game, id: string, text: string): Hint {
   const at = homeCenter(g, id);
-  if (!g.world.canSee(at, [g.truck.root], 0.25)) g.truck.showSide(g.truck.sideOf(homeCenterTruck(g, id)).setY(0));
+  if (!g.world.canSee(at, [g.truck.root], 0.15)) g.truck.showSide(g.truck.sideOf(homeCenterTruck(g, id)).setY(0));
   return { text, at };
 }
 
@@ -177,7 +179,7 @@ export class DisassembleStage extends ScrewStage implements Stage {
     const id = pickPiece(this.g, p, t.movable.filter((id) => !t.pieces[id].removed), (id) => t.pieces[id].group);
     if (!id) return false;
     const node = t.pieces[id];
-    const still = t.movable.filter((m) => mountedOn(t, m) === id && !t.pieces[m].removed);
+    const still = t.movable.filter((m) => mountedOn(t, m).includes(id) && !t.pieces[m].removed);
     if (still.length) {
       wiggle(this.g, node.group);
       this.g.toast(still.some((m) => t.pieces[m].spec.kind === 'glass') ? 'Pop the glass out first!' : `Take the ${nameOf(t, still[0])} off first!`);
@@ -218,9 +220,11 @@ export class DisassembleStage extends ScrewStage implements Stage {
     const screws = t.screws.filter((s) => s.state === 'in' && screwOnTruck(t, s));
     const sh = screwHint(this.g, screws, 'Press and hold this screw until it comes out');
     if (sh) return sh;
-    const mounted = t.movable.filter((id) => isMounted(t, id) && !t.pieces[id].removed);
+    // Only parts with nothing left on top of them (the chest door before the board behind it).
+    const mounted = t.movable.filter((id) => isMounted(t, id) && !t.pieces[id].removed
+      && !t.movable.some((m) => mountedOn(t, m).includes(id) && !t.pieces[m].removed));
     if (mounted.length) {
-      const id = mounted.find((g) => this.g.world.canSee(homeCenter(this.g, g), [t.root], 0.25)) ?? mounted[0];
+      const id = mounted.find((g) => this.g.world.canSee(homeCenter(this.g, g), [t.root], 0.15)) ?? mounted[0];
       return pieceHint(this.g, id, `Tap the ${nameOf(t, id)} to ${t.pieces[id].spec.kind === 'metal' ? 'lift it off' : 'pop it out'}`);
     }
     const id = t.movable.find((m) => !t.pieces[m].removed);
@@ -249,6 +253,8 @@ export class RebuildStage extends ScrewStage implements Stage {
     frameBench(g);
     t.setScrewsShiny(true);
     t.setTrimClean(true);
+    // No power until it is back in one piece.
+    t.wiring?.setPower('off');
     t.pieces[t.frameId].group.visible = true;
     t.turntable.visible = true;
     t.goHome(t.frameId, 0.9);
@@ -300,8 +306,8 @@ export class RebuildStage extends ScrewStage implements Stage {
     const id = pickPiece(this.g, p, ids, (id) => this.ghosts.get(id)!)
       ?? pickPiece(this.g, p, ids, (id) => t.pieces[id].group);
     if (id) {
-      const base = mountedOn(t, id);
-      if (base && t.pieces[base].removed) {
+      const base = mountedOn(t, id).find((b) => t.pieces[b].removed);
+      if (base) {
         wiggle(this.g, t.pieces[id].group);
         this.g.toast(`Put the ${nameOf(t, base)} on first!`);
         return true;
@@ -334,7 +340,7 @@ export class RebuildStage extends ScrewStage implements Stage {
     this.ghostMat.opacity = 0.2 + Math.sin(this.t * 4) * 0.1;
     const t = this.g.truck;
     // Glass and trim go back on once what they mount on is in place.
-    for (const [id, gh] of this.ghosts) { const base = mountedOn(t, id); if (base) gh.visible = !t.pieces[base].removed; }
+    for (const [id, gh] of this.ghosts) gh.visible = mountedOn(t, id).every((b) => !t.pieces[b].removed);
     for (const [s, m] of this.markers) {
       m.visible = s.state !== 'in' && screwOnTruck(t, s);
       (m.material as THREE.MeshBasicMaterial).opacity = 0.6 + Math.sin(this.t * 6) * 0.4;
@@ -348,7 +354,8 @@ export class RebuildStage extends ScrewStage implements Stage {
     if (!this.done && !this.ghosts.size && t.screws.every((x) => x.state === 'in') && t.movable.every((id) => !t.pieces[id].removed)) {
       this.done = true;
       this.g.sfx.tada();
-      this.g.toast(`${cap(this.g.truck.spec.noun ?? 'truck')} rebuilt!`);
+      if (t.wiring) { t.wiring.setPower('show'); this.g.sfx.zap(); t.showSide(new THREE.Vector3(0, 0, 1).applyQuaternion(t.pieces[t.wiring.spec.piece].homeQuat).add(new THREE.Vector3(0, 0, 0.8))); }
+      this.g.toast(t.wiring ? `The ${t.spec.noun ?? 'truck'} lights up!` : `${cap(t.spec.noun ?? 'truck')} rebuilt!`);
     }
   }
 

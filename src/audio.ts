@@ -1,4 +1,4 @@
-export type Hiss = 'scrape' | 'blast' | 'spray' | null;
+export type Hiss = 'scrape' | 'blast' | 'spray' | 'sizzle' | null;
 
 // Chord roots and voicings (MIDI notes) for the garage radio loop: Cmaj7, Am7, Fmaj7, G6.
 const CHORDS = [[48, 55, 59, 64], [45, 52, 55, 60], [41, 52, 57, 60], [43, 50, 52, 59]];
@@ -131,7 +131,7 @@ export class Sfx {
     if (!this.ctx || !this.filter || !this.gain) return;
     if (this.muted) kind = null;
     const t = this.ctx.currentTime;
-    const cfg = { scrape: [900, 1.2, 0.18], blast: [2600, 0.6, 0.22], spray: [6500, 0.8, 0.12] } as const;
+    const cfg = { scrape: [900, 1.2, 0.18], blast: [2600, 0.6, 0.22], spray: [6500, 0.8, 0.12], sizzle: [4800, 0.7, 0.07] } as const;
     if (!kind) { this.gain.gain.setTargetAtTime(0, t, 0.04); return; }
     const [f, q, g] = cfg[kind];
     this.filter.frequency.setTargetAtTime(f, t, 0.02);
@@ -157,6 +157,28 @@ export class Sfx {
   clink() { this.tone('triangle', 2200, 900, 0.12, 0.25); }
   ratchet() { this.tone('square', 300, 200, 0.03, 0.05); }
   clunk() { this.tone('sine', 160, 50, 0.2, 0.5); }
+  /** Wire cutters. */
+  snip() { this.tone('square', 1800, 500, 0.05, 0.08); this.tone('triangle', 2600, 1200, 0.08, 0.2, 0.05); }
+  /** One puff of a steam engine. */
+  chuff() {
+    if (!this.ctx || !this.noise || this.muted) return;
+    const t = this.ctx.currentTime;
+    const s = this.ctx.createBufferSource(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
+    s.buffer = this.noise;
+    f.type = 'bandpass';
+    f.frequency.value = 700;
+    f.Q.value = 0.8;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.28, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+    s.connect(f).connect(g).connect(this.ctx.destination);
+    s.start(t, Math.random());
+    s.stop(t + 0.18);
+  }
+  /** Steam whistle. */
+  whistle() { [622, 740, 932].forEach((f) => { this.tone('triangle', f * 0.94, f, 0.25, 0.09); this.tone('triangle', f, f * 0.97, 0.7, 0.09, 0.3); }); }
+  /** A light coming on. */
+  zap() { this.tone('sawtooth', 120, 900, 0.12, 0.06); this.tone('triangle', 880, 1320, 0.3, 0.18, 0.1); }
   pick() { this.tone('sine', 700, 900, 0.06, 0.15); }
   coin() { [988, 1319].forEach((f, i) => this.tone('square', f, f, 0.12, 0.08, i * 0.08)); }
   tada() { [523, 659, 784, 1046].forEach((f, i) => this.tone('triangle', f, f, 0.35, 0.2, i * 0.11)); }

@@ -15,6 +15,14 @@ A toy monster truck found in a barn, shown in 3D on a garage workbench. The play
 
 The reveal shows a before photo next to the restored truck on a turntable, with 1 to 3 stars based on how thorough each cleaning step was (each can be skipped at 85%). Drag on empty space at any time to turn the view.
 
+## Level 4: Rusty Toy Robot
+
+A tin robot with four LEDs behind its chest door, all dead because their wires have snapped. It has no tires. After painting comes a **Solder** step on the circuit board: tap a broken wire to pull it out, drag a new one from pad to pad, then hold the soldering iron on each end and let go while the gauge is in the green. Hold too long and the joint burns off, which costs a little quality. The robot's lights come on when it is back together.
+
+## Level 5: Rusty Toy Train
+
+A steam engine with a boiler, cab, smokestack, cowcatcher, spoked wheels and side rods. Its headlight is dead, so the **Solder** step starts by tapping the burnt-out bulb to swap it, then replaces two snapped wires the same way as on the robot. After the rebuild comes a **Test run**: hold each of six joints to oil it until the wheels turn, tap the outlines to lay eight pieces of track, then hold the button to drive one lap.
+
 ## Tech
 
 - TypeScript + [Three.js](https://threejs.org) (WebGL), built with [Vite](https://vite.dev).
@@ -36,6 +44,8 @@ npm run build    # type-check and build to dist/
 | File | What it does |
 | --- | --- |
 | `blender/build_truck.py` | Builds the truck model in Blender |
+| `src/three/wiring.ts`, `src/stages/solder.ts` | LEDs and wires on a circuit board, and the soldering step |
+| `src/three/track.ts`, `src/stages/engine.ts` | Toy track and oil can, and the train's test run |
 | `src/surface3d.ts` | Rust / old paint / new paint layers on a mesh, 3D brushes, progress |
 | `src/truck.ts` | Loads the model; parts, wheels, tires, screws, screwdriver, dish |
 | `src/three/` | Renderer and camera (`world.ts`), models, blast cabinet, paint booth and hanger (`chamber.ts`), particles, tweens |
