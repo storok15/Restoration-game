@@ -279,7 +279,17 @@ export class Game {
     const pw = Math.max(w, h * 4 / 3), ph = pw * 3 / 4;
     const c = document.createElement('canvas');
     c.width = outW; c.height = outH;
-    c.getContext('2d')!.drawImage(gl, cx - pw / 2, cy - ph / 2, pw, ph, 0, 0, outW, outH);
+    const ctx = c.getContext('2d')!;
+    if (pw > gl.width) {
+      // A tall toy: the photo is wider than the screen, so fill the sides with a soft, darker copy.
+      const soft = document.createElement('canvas');
+      soft.width = 24; soft.height = 18;
+      soft.getContext('2d')!.drawImage(gl, 0, cy - ph / 2, gl.width, ph, 0, 0, 24, 18);
+      ctx.drawImage(soft, 0, 0, outW, outH);
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.fillRect(0, 0, outW, outH);
+    }
+    ctx.drawImage(gl, cx - pw / 2, cy - ph / 2, pw, ph, 0, 0, outW, outH);
     return c;
   }
 

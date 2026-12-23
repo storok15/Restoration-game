@@ -23,6 +23,10 @@ A tin robot with four LEDs behind its chest door, all dead because their wires h
 
 A steam engine with a boiler, cab, smokestack, cowcatcher, spoked wheels and side rods. Its headlight is dead, so the **Solder** step starts by tapping the burnt-out bulb to swap it, then replaces two snapped wires the same way as on the robot. After the rebuild comes a **Test run**: hold each of six joints to oil it until the wheels turn, tap the outlines to lay eight pieces of track, then hold the button to drive one lap.
 
+## Player gallery
+
+After a level, **Share** then **Post to gallery** puts the before and after pictures where other players can vote for them. The gallery opens from the start screen. Out of the box it is a demo on one device; `supabase/README.md` has the steps to put it online.
+
 ## Tech
 
 - TypeScript + [Three.js](https://threejs.org) (WebGL), built with [Vite](https://vite.dev).
@@ -52,3 +56,5 @@ npm run build    # type-check and build to dist/
 | `src/stages/` | One class per step of the level |
 | `src/game.ts` | Stage flow and HUD |
 | `src/save.ts`, `src/stages/title.ts` | Start screen, coins, daily reward, shop |
+| `src/gallery/`, `src/stages/gallery.ts` | Player gallery: online (Supabase) and demo versions, and its screen |
+| `supabase/gallery.sql` | The gallery's database, rules and moderation |

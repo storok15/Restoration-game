@@ -14,6 +14,8 @@ export interface SaveData {
   stars: Record<number, number>;
   /** The level finished most recently: the start screen shows that truck. */
   lastLevel: number;
+  /** The player has agreed to the gallery's posting rules. */
+  galleryRules?: boolean;
   /** Older saves (level 1 only). */
   level1Stars?: number;
 }
