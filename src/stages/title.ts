@@ -5,6 +5,7 @@ import { button, inRect, Rect, star, text, W } from '../ui';
 import { dist, Vec } from '../util';
 import { Level, LEVEL_SLOTS, LEVELS, levelStars, nextLevel, totalStars, unlocked } from '../levels';
 import { frameTruck } from './apart';
+import { GalleryStage } from './gallery';
 import { TrophyStage } from './trophies';
 
 type Modal = 'daily' | 'shop' | 'levels' | null;
@@ -16,6 +17,8 @@ const ICON_R = 64;
 const COIN_PILL: Rect = { x: 500, y: 32, w: 196, h: 58 };
 const LEVELS_PILL: Rect = { x: 94, y: 32, w: 206, h: 58 };
 const TROPHY_PILL: Rect = { x: 308, y: 32, w: 184, h: 58 };
+
+const GALLERY_PILL: Rect = { x: 236, y: 308, w: 248, h: 58 };
 
 const DAILY_PANEL: Rect = { x: 60, y: 240, w: 600, h: 720 };
 const CLAIM_BTN: Rect = { x: 200, y: 820, w: 320, h: 96 };
@@ -67,6 +70,7 @@ export class TitleStage implements Stage {
     if (inRect(p, START_BTN)) { this.start(); return true; }
     if (inRect(p, LEVELS_PILL)) { this.open('levels'); return true; }
     if (inRect(p, TROPHY_PILL)) { this.g.sfx.pick(); this.g.stage = new TrophyStage(this.g); return true; }
+    if (inRect(p, GALLERY_PILL)) { this.g.sfx.pick(); this.g.stage = new GalleryStage(this.g); return true; }
     if (dist(p, DAILY_BTN) < ICON_R + 10) { this.open('daily'); return true; }
     if (dist(p, SHOP_BTN) < ICON_R + 10) { this.open('shop'); return true; }
     return false;
@@ -156,6 +160,7 @@ export class TitleStage implements Stage {
     this.logo(ctx);
     this.topBar(ctx);
     this.levelsPill(ctx);
+    this.galleryPill(ctx);
 
     const next = nextLevel();
     text(ctx, `LEVEL ${next.n} · ${next.name.toUpperCase()}`, W / 2, 1022, 22, '#fbbf24', 'center', '700');
@@ -227,6 +232,17 @@ export class TitleStage implements Stage {
     ctx.stroke();
     icons.trophy(ctx, tr.x + 30, tr.y + tr.h / 2 + 2, 42);
     text(ctx, 'Trophies', tr.x + 56, tr.y + tr.h / 2 + 1, 24, '#f8fafc', 'left', '800');
+  }
+
+  private galleryPill(ctx: CanvasRenderingContext2D) {
+    const r = GALLERY_PILL;
+    ctx.fillStyle = 'rgba(15,23,42,0.8)';
+    ctx.beginPath(); ctx.roundRect(r.x, r.y, r.w, r.h, r.h / 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(251,191,36,0.5)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    icons.heart(ctx, r.x + 36, r.y + r.h / 2 + 2, 36, true);
+    text(ctx, 'Player gallery', r.x + 64, r.y + r.h / 2 + 1, 24, '#f8fafc', 'left', '800');
   }
 
   private levelsModal(ctx: CanvasRenderingContext2D) {

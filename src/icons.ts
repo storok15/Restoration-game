@@ -300,3 +300,20 @@ export function sparkle(ctx: CanvasRenderingContext2D, x: number, y: number, s: 
   glint(26, -26, 13);
   ctx.restore();
 }
+
+export function heart(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, full: boolean) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(s / 100, s / 100);
+  ctx.beginPath();
+  ctx.moveTo(0, 42);
+  ctx.bezierCurveTo(-78, -8, -44, -62, 0, -24);
+  ctx.bezierCurveTo(44, -62, 78, -8, 0, 42);
+  ctx.closePath();
+  if (full) { ctx.fillStyle = '#f43f5e'; ctx.fill(); }
+  ctx.strokeStyle = full ? '#fecdd3' : '#fb7185';
+  ctx.lineWidth = 9;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+  ctx.restore();
+}
