@@ -88,7 +88,7 @@ export class ScrubStage implements Stage {
   constructor(private g: Game, private job: Job) {
     this.cfg = CONFIG[job];
     if (this.colors.length > 8) this.swatchR = 24;
-    this.step = { strip: 2, blast: 3, paint: 4 }[job];
+    this.step = g.stepIndex({ strip: 'Strip', blast: 'Sandblast', paint: 'Paint' }[job]);
     const t = g.truck;
     for (const n of Object.values(t.pieces)) n.group.visible = false;
     t.turntable.visible = false;

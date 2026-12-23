@@ -13,8 +13,9 @@ const COL_GAP = 2.5;
 const ROW_GAP = 1.95;
 const SHELF_W = 2.25;
 const TOP_SHELF_Y = 7.4;
-/** Longest side of a truck on its shelf. */
+/** Longest side of a truck on its shelf, and the most height that fits under the next one. */
 const TRUCK_LEN = 1.85;
+const TRUCK_H = 1.45;
 
 interface Slot {
   n: number;
@@ -178,7 +179,7 @@ export class TrophyWall {
       t.mountForDisplay(s.mount);
       const box = new THREE.Box3().setFromObject(t.root);
       const size = box.getSize(new THREE.Vector3());
-      s.mount.scale.setScalar(TRUCK_LEN / Math.max(size.x, size.z));
+      s.mount.scale.setScalar(Math.min(TRUCK_LEN / Math.max(size.x, size.z), TRUCK_H / size.y));
       s.truck = t;
       onProgress?.();
     }

@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { Surface3D } from './surface3d';
 import { dish, screwdriver, screwMats } from './three/models';
+import { Wiring, WiringSpec } from './three/wiring';
 import { World } from './three/world';
 import { damp } from './util';
 
@@ -56,17 +57,21 @@ export interface TruckSpec {
   oldPaint: string;
   pieces: PieceSpec[];
   screws: ScrewSpec[];
-  /** Wheel hub screws: hub face (local z) and axle end (|z| on the frame). */
-  hub: { face: number; axleEnd: number };
-  wheelK: number;
+  /** Trucks with wheels. Wheel hub screws: hub face (local z) and axle end (|z| on the frame). */
+  hub?: { face: number; axleEnd: number };
+  wheelK?: number;
   /** Paint stripping: these parts, one at a time (turned by rot to start), held at about this height. */
   strip: { layout: { id: string; rot?: number }[]; height: number };
   /** Instruction while mounted pieces are still on. */
   popText: string;
+  /** Camera fit for toys that are not truck-shaped: width in view on its own, and with parts on the bench. */
+  view?: { w: number; h: number; y: number; benchW: number };
   /** What the player calls it in messages (default "truck"). */
   noun?: string;
   /** Light bar with lamps lamp_0.. on the given piece; these start broken. */
   lamps?: { piece: string; broken: number[] };
+  /** Circuit board whose snapped LED wires get replaced. */
+  wiring?: WiringSpec;
 }
 
 export const up = new THREE.Vector3(0, 1, 0);
@@ -162,6 +167,8 @@ export class Truck {
   wheels: Record<string, Wheel> = {};
   screws: Screw[] = [];
   lamps: Lamp[] = [];
+  /** The circuit board's LEDs and wires, on toys that have one. */
+  readonly wiring: Wiring | null = null;
   /** Every piece that comes off (all but the frame). */
   readonly movable: string[];
   readonly wheelIds: string[];
@@ -239,6 +246,11 @@ export class Truck {
       }
     }
 
+    if (spec.wiring) {
+      const eyes = spec.wiring.eyes;
+      this.wiring = new Wiring(spec.wiring, this.pieces[spec.wiring.piece].group, eyes ? this.pieces[eyes.piece].group : null, seed);
+    }
+
     this.screwTemplate = scene.getObjectByName('Screw')!;
     this.screwTemplate.removeFromParent();
 
@@ -246,13 +258,14 @@ export class Truck {
     d.position.copy(DISH_POS);
     world.scene.add(d);
     this.dish = d;
-    // The truck sits on its wheels on a turntable, so it is clear the truck spins on the bench.
+    // The truck sits on its wheels (or feet) on a turntable, so it is clear the truck spins on the bench.
     this.pivot = new THREE.Box3().setFromObject(this.root).getCenter(new THREE.Vector3());
-    const reach = Math.max(...this.wheelIds.map((id) => {
+    const foot = new THREE.Box3().setFromObject(this.pieces[this.frameId].group).getSize(new THREE.Vector3());
+    const reach = (this.wheelIds.length ? Math.max(...this.wheelIds.map((id) => {
       const n = this.pieces[id];
       const c = n.home.clone().add(n.center.clone().applyQuaternion(n.homeQuat));
       return Math.hypot(c.x - this.pivot.x, c.z - this.pivot.z);
-    })) + 0.3;
+    })) : Math.hypot(foot.x, foot.z) / 2) + 0.3;
     const plate = new THREE.Mesh(new THREE.CylinderGeometry(reach, reach + 0.04, 0.03, 64), turntableMat);
     plate.position.set(this.pivot.x, 0.005, this.pivot.z);
     plate.receiveShadow = true;
@@ -272,9 +285,9 @@ export class Truck {
     for (const id of this.wheelIds) {
       const g = this.pieces[id].group;
       const ps = this.pieces[id].spec;
-      const local = new THREE.Vector3(0, 0, ps.hubFace ?? spec.hub.face);
+      const local = new THREE.Vector3(0, 0, ps.hubFace ?? spec.hub!.face);
       const hub = local.clone().applyQuaternion(g.quaternion).add(g.position);
-      this.addScrew(id, local, new THREE.Vector3(0, 0, 1), { part: this.frameId, at: new THREE.Vector3(hub.x, hub.y, Math.sign(hub.z) * ((ps.axleEnd ?? spec.hub.axleEnd) + 0.004)) });
+      this.addScrew(id, local, new THREE.Vector3(0, 0, 1), { part: this.frameId, at: new THREE.Vector3(hub.x, hub.y, Math.sign(hub.z) * ((ps.axleEnd ?? spec.hub!.axleEnd) + 0.004)) });
     }
     this.buildHull();
   }
@@ -494,6 +507,7 @@ export class Truck {
     this.setScrewsShiny(true);
     // A restored truck has all its lamps working.
     for (const l of this.lamps) { l.broken = false; l.mesh.material = this.lampMat!; }
+    this.wiring?.repairAll();
   }
 
   /** Show the truck on its own under `parent` (a trophy shelf): no dish, turntable or tools. */
@@ -510,6 +524,7 @@ export class Truck {
       o.traverse((m) => { if (m instanceof THREE.Mesh) m.geometry.dispose(); });
     }
     for (const n of Object.values(this.nodes)) { n.surf.dispose(); n.mat.dispose(); }
+    this.wiring?.dispose();
   }
 
   /** Grimy vs clean trim, glass and tires. */
@@ -528,6 +543,7 @@ export class Truck {
   /** Push changed texture texels to the GPU. */
   refresh(dt: number) {
     for (const n of Object.values(this.nodes)) n.surf.update(dt);
+    this.wiring?.update(dt);
     const k = damp(9, dt), now = this.turnNow, goal = this.turnGoal;
     now.yaw += (goal.yaw - now.yaw) * k;
     now.tilt += (goal.tilt - now.tilt) * k;
@@ -574,7 +590,7 @@ export class Truck {
 
   /** Scale of a wheel (its own, or the truck's). */
   wheelK(id: string) {
-    return this.pieces[id].spec.wheelK ?? this.spec.wheelK;
+    return this.pieces[id].spec.wheelK ?? this.spec.wheelK ?? 1;
   }
 
   /**

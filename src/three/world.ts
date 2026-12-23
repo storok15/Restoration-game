@@ -135,6 +135,12 @@ export class World {
     return hits.find((h) => isVisible(h.object)) ?? null;
   }
 
+  /** Where the pointer's ray crosses a plane. */
+  pointOn(cx: number, cy: number, plane: THREE.Plane): THREE.Vector3 | null {
+    this.ray.setFromCamera(this.ndc(cx, cy), this.camera);
+    return this.ray.ray.intersectPlane(plane, new THREE.Vector3());
+  }
+
   /** All visible hits, nearest first. */
   pickAll(cx: number, cy: number, objects: THREE.Object3D[]): THREE.Intersection[] {
     this.ray.setFromCamera(this.ndc(cx, cy), this.camera);

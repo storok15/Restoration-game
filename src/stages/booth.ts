@@ -27,8 +27,8 @@ const SIZE_NAMES = ['S', 'M', 'L'];
 const WINDOW = { x: 14, y: 238, w: 692, h: 750 };
 
 const JOBS = {
-  blast: { step: 3, radius: 0.26, strength: 0.3, bar: '#fbbf24', bg: '#b4a382', verb: 'Sandblast', goal: 'down to bare metal', enter: 'Into the blast cabinet!' },
-  paint: { step: 4, radius: 0.3, strength: 0.3, bar: '#60a5fa', bg: '#d7dbe0', verb: 'Airbrush', goal: 'all over', enter: 'Into the paint booth!' },
+  blast: { step: 'Sandblast', radius: 0.26, strength: 0.3, bar: '#fbbf24', bg: '#b4a382', verb: 'Sandblast', goal: 'down to bare metal', enter: 'Into the blast cabinet!' },
+  paint: { step: 'Paint', radius: 0.3, strength: 0.3, bar: '#60a5fa', bg: '#d7dbe0', verb: 'Airbrush', goal: 'all over', enter: 'Into the paint booth!' },
 } as const;
 
 /**
@@ -80,7 +80,7 @@ export class BoothStage implements Stage {
 
   constructor(private g: Game, private job: BoothJob) {
     this.cfg = JOBS[job];
-    this.step = this.cfg.step;
+    this.step = g.stepIndex(this.cfg.step);
     if (this.colors.length > 8) this.swatchR = 24;
     const w = g.world, t = g.truck;
     this.room = blastCabinet(job);
