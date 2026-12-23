@@ -198,10 +198,16 @@ export class TrophyWall {
 
   hasTruck(n: number) { return !!this.slots[n - 1]?.truck; }
 
-  /** Spin a trophy (by a drag or slowly on show). */
+  /** Spin a trophy by a drag. */
   spin(n: number, by: number) {
     const t = this.slots[n - 1]?.truck;
     if (t) t.turnGoal.yaw += by;
+  }
+
+  /** Turn a trophy back to how it stands on the shelf, the short way round. */
+  resetTurn(n: number) {
+    const t = this.slots[n - 1]?.truck;
+    if (t) t.turnGoal.yaw = Math.PI * 2 * Math.round(t.turnGoal.yaw / (Math.PI * 2));
   }
 
   update(dt: number) {
